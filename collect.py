@@ -29,8 +29,9 @@ NEWS_QUERIES = [
     ("報道", "宇和島 事件 事故 裁判 when:7d"),
     ("産業", "宇和島 水産業 漁協 企業 when:7d"),
     ("交通", "宇和島 JR四国 予土線 通行止め when:7d"),
-    # SNS・地域発信・ブログ系
-    ("SNS・話題", "宇和島 (X OR Twitter OR Instagram OR インスタ OR note OR 炎上 OR 話題) when:7d"),
+    # SNS・地域発信（X / Threads / Facebook / Instagram / note / YouTube）
+    ("SNS・話題", "宇和島 (X OR Twitter OR Threads OR Instagram OR インスタ OR note OR 炎上 OR 話題) when:7d"),
+    ("SNS・話題", "(site:threads.net OR site:threads.com OR site:facebook.com OR site:instagram.com) 宇和島 when:7d"),
     ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:7d"),
 ]
 
