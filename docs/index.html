@@ -18,6 +18,8 @@
     .tabs { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; }
     .tab { border: 1px solid #475569; background: transparent; color: var(--text); padding: 6px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
     .tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
+    .sns-bar { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; }
+    .sns-bar a { font-size: 11px; padding: 5px 9px; border-radius: 8px; background: #334155; color: #f8fafc; text-decoration: none; white-space: nowrap; }
     main { padding: 10px 12px 32px; display: flex; flex-direction: column; gap: 8px; }
     a.row { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; background: var(--card); padding: 12px; border-radius: 10px; border: 1px solid #334155; }
     a.row.read { opacity: 0.5; }
@@ -32,6 +34,13 @@
     <h1>宇和島 注目20件（市役所除外）</h1>
     <div class="meta" id="meta">読み込み中...</div>
     <div class="tabs" id="tabs"></div>
+    <div class="sns-bar">
+      <a href="https://www.instagram.com/explore/search/keyword/?q=%E5%AE%87%E5%92%8C%E5%B3%B6" target="_blank" rel="noopener noreferrer">Instagram検索</a>
+      <a href="https://www.threads.net/search?q=%E5%AE%87%E5%92%8C%E5%B3%B6" target="_blank" rel="noopener noreferrer">Threads検索</a>
+      <a href="https://www.facebook.com/search/top/?q=%E5%AE%87%E5%92%8C%E5%B3%B6" target="_blank" rel="noopener noreferrer">Facebook検索</a>
+      <a href="https://x.com/search?q=%E5%AE%87%E5%92%8C%E5%B3%B6&f=live" target="_blank" rel="noopener noreferrer">X最新</a>
+      <a href="https://search.yahoo.co.jp/realtime/search?p=%E5%AE%87%E5%92%8C%E5%B3%B6" target="_blank" rel="noopener noreferrer">リアルタイム</a>
+    </div>
   </header>
   <main id="list"></main>
   <script>
