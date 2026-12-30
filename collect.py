@@ -7,7 +7,6 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
-# 直近何日以内を対象にするか（1週間 = 7日）
 DAYS_LIMIT = 7
 
 EXCLUDED_DOMAINS = (
@@ -23,17 +22,17 @@ EXCLUDED_KEYWORDS = (
     "参加者募集",
 )
 
-# GoogleニュースRSS用（when:7d を付けて直近1週間に絞る）
 NEWS_QUERIES = [
     ("報道", "宇和島 ニュース when:7d"),
     ("報道", "宇和島 事件 事故 裁判 when:7d"),
     ("産業", "宇和島 水産業 漁協 企業 when:7d"),
     ("交通", "宇和島 JR四国 予土線 通行止め when:7d"),
-    # SNS・地域発信
     ("SNS・話題", "宇和島 (Instagram OR インスタ OR Facebook OR note OR 話題) when:7d"),
     ("SNS・話題", "(site:threads.com OR site:threads.net) 宇和島 when:7d"),
     ("SNS・話題", "宇和島 (X OR Twitter OR ポスト OR 拡散) when:7d"),
     ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:7d"),
+]
+
 HIGH_IMPACT_WORDS = (
     "事故", "事件", "逮捕", "火災", "地震", "津波", "警報", "避難",
     "運休", "通行止め", "倒産", "閉鎖", "撤退", "補助", "判決", "感染",
@@ -94,7 +93,6 @@ def is_excluded(item: dict) -> bool:
 
 def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> int:
     score = 50
-    # 新しい記事ほど加点（最大+20）
     age_days = max(0.0, (now - pub_dt).total_seconds() / 86400)
     score += int(max(0, (DAYS_LIMIT - age_days) / DAYS_LIMIT * 20))
 
@@ -128,7 +126,6 @@ def main() -> None:
             if is_excluded(row):
                 continue
 
-            # 1週間以内のみ許可
             pub_dt = parse_pub_date(row["pub_date"])
             if pub_dt is None or pub_dt < cutoff:
                 continue
@@ -154,7 +151,6 @@ def main() -> None:
     news_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
     sns_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
 
-    # SNS枠を最大6件まで優先確保し、残りを報道・産業・交通で埋めて合計20件にする
     selected_sns = sns_items[:6]
     selected_news = news_items[: (20 - len(selected_sns))]
     top_20 = selected_news + selected_sns
