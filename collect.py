@@ -4,7 +4,11 @@ import re
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
+
+# 直近何日以内を対象にするか（1週間 = 7日）
+DAYS_LIMIT = 7
 
 EXCLUDED_DOMAINS = (
     "city.uwajima.ehime.jp",
@@ -19,18 +23,33 @@ EXCLUDED_KEYWORDS = (
     "参加者募集",
 )
 
-QUERIES = [
-    ("報道", "宇和島 ニュース"),
-    ("報道", "宇和島 事件 事故 裁判"),
-    ("産業", "宇和島 水産業 漁協 企業"),
-    ("交通", "宇和島 JR四国 予土線 通行止め"),
-    ("SNS・話題", "宇和島 site:x.com OR site:twitter.com OR 宇和島 話題"),
+# GoogleニュースRSS用（when:7d を付けて直近1週間に絞る）
+NEWS_QUERIES = [
+    ("報道", "宇和島 ニュース when:7d"),
+    ("報道", "宇和島 事件 事故 裁判 when:7d"),
+    ("産業", "宇和島 水産業 漁協 企業 when:7d"),
+    ("交通", "宇和島 JR四国 予土線 通行止め when:7d"),
+    # SNS・地域発信・ブログ系
+    ("SNS・話題", "宇和島 (X OR Twitter OR Instagram OR インスタ OR note OR 炎上 OR 話題) when:7d"),
+    ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:7d"),
 ]
 
 HIGH_IMPACT_WORDS = (
     "事故", "事件", "逮捕", "火災", "地震", "津波", "警報", "避難",
     "運休", "通行止め", "倒産", "閉鎖", "撤退", "補助", "判決", "感染",
 )
+
+
+def parse_pub_date(pub_date_str: str) -> datetime | None:
+    if not pub_date_str:
+        return None
+    try:
+        dt = parsedate_to_datetime(pub_date_str)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc)
+    except Exception:
+        return None
 
 
 def fetch_rss(query: str) -> list[dict]:
@@ -73,8 +92,12 @@ def is_excluded(item: dict) -> bool:
     return False
 
 
-def calc_score(item: dict, category: str) -> int:
+def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> int:
     score = 50
+    # 新しい記事ほど加点（最大+20）
+    age_days = max(0.0, (now - pub_dt).total_seconds() / 86400)
+    score += int(max(0, (DAYS_LIMIT - age_days) / DAYS_LIMIT * 20))
+
     if category in ("交通", "報道"):
         score += 15
     elif category == "SNS・話題":
@@ -87,10 +110,14 @@ def calc_score(item: dict, category: str) -> int:
 
 
 def main() -> None:
-    seen_titles = set()
-    candidates = []
+    now = datetime.now(timezone.utc)
+    cutoff = now - timedelta(days=DAYS_LIMIT)
 
-    for category, query in QUERIES:
+    seen_titles = set()
+    news_items = []
+    sns_items = []
+
+    for category, query in NEWS_QUERIES:
         try:
             rows = fetch_rss(query)
         except Exception as exc:
@@ -100,26 +127,42 @@ def main() -> None:
         for row in rows:
             if is_excluded(row):
                 continue
+
+            # 1週間以内のみ許可
+            pub_dt = parse_pub_date(row["pub_date"])
+            if pub_dt is None or pub_dt < cutoff:
+                continue
+
             norm_title = re.sub(r"\s+", "", row["title"]).lower()
             if not norm_title or norm_title in seen_titles:
                 continue
             seen_titles.add(norm_title)
-            candidates.append(
-                {
-                    "title": row["title"],
-                    "url": row["link"],
-                    "source": row["source"],
-                    "category": category,
-                    "pub_date": row["pub_date"],
-                    "score": calc_score(row, category),
-                }
-            )
 
-    candidates.sort(key=lambda x: x["score"], reverse=True)
-    top_20 = candidates[:20]
+            entry = {
+                "title": row["title"],
+                "url": row["link"],
+                "source": row["source"],
+                "category": category,
+                "pub_date": pub_dt.isoformat(),
+                "score": calc_score(row, category, pub_dt, now),
+            }
+            if category == "SNS・話題":
+                sns_items.append(entry)
+            else:
+                news_items.append(entry)
+
+    news_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
+    sns_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
+
+    # SNS枠を最大6件まで優先確保し、残りを報道・産業・交通で埋めて合計20件にする
+    selected_sns = sns_items[:6]
+    selected_news = news_items[: (20 - len(selected_sns))]
+    top_20 = selected_news + selected_sns
+    top_20.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
 
     payload = {
-        "updated_at": datetime.now(timezone.utc).isoformat(),
+        "updated_at": now.isoformat(),
+        "range_days": DAYS_LIMIT,
         "count": len(top_20),
         "items": top_20,
     }
@@ -128,7 +171,10 @@ def main() -> None:
     with open("docs/feed.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
-    print(f"Saved {len(top_20)} items to docs/feed.json")
+    print(
+        f"Saved {len(top_20)} items "
+        f"(news={len(selected_news)}, sns={len(selected_sns)}) to docs/feed.json"
+    )
 
 
 if __name__ == "__main__":
