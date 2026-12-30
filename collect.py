@@ -23,17 +23,17 @@ EXCLUDED_KEYWORDS = (
 )
 
 NEWS_QUERIES = [
-    ("報道", "宇和島 ニュース when:7d"),
-    ("報道", "宇和島 事件 事故 裁判 when:7d"),
-    ("産業", "宇和島 水産業 漁協 企業 when:7d"),
-    ("交通", "宇和島 JR四国 予土線 通行止め when:7d"),
+    ("報道", "宇和島 ニュース when:4d"),
+    ("報道", "宇和島 事件 事故 裁判 when:4d"),
+    ("産業", "宇和島 水産業 漁協 企業 when:4d"),
+    ("交通", "宇和島 JR四国 予土線 通行止め when:4d"),
     # Instagram専用
-    ("Instagram", "宇和島 (Instagram OR インスタ OR リール) when:7d"),
-    ("Instagram", "site:instagram.com 宇和島 when:7d"),
+    ("Instagram", "宇和島 (Instagram OR インスタ OR リール) when:4d"),
+    ("Instagram", "site:instagram.com 宇和島 when:4d"),
     # その他SNS・地域発信
-    ("SNS・話題", "(site:threads.com OR site:threads.net) 宇和島 when:7d"),
-    ("SNS・話題", "宇和島 (Facebook OR X OR Twitter OR 話題) when:7d"),
-    ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:7d"),
+    ("SNS・話題", "(site:threads.com OR site:threads.net) 宇和島 when:4d"),
+    ("SNS・話題", "宇和島 (Facebook OR X OR Twitter OR 話題) when:4d"),
+    ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:4d"),
 ]
 
 HIGH_IMPACT_WORDS = (
