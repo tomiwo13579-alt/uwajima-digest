@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>宇和島 注目20件</title>
+  <link rel="manifest" href="./manifest.json" />
+  <meta name="theme-color" content="#0f172a" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="宇和島20件" />
+  <style>
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; background: var(--bg); color: var(--text); }
+    header { position: sticky; top: 0; z-index: 10; background: rgba(15,23,42,.95); backdrop-filter: blur(8px); padding: 12px 16px; border-bottom: 1px solid #334155; }
+    h1 { margin: 0; font-size: 16px; }
+    .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .tabs { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; }
+    .tab { border: 1px solid #475569; background: transparent; color: var(--text); padding: 6px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
+    .tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
+    main { padding: 10px 12px 32px; display: flex; flex-direction: column; gap: 8px; }
+    a.row { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; background: var(--card); padding: 12px; border-radius: 10px; border: 1px solid #334155; }
+    a.row.read { opacity: 0.5; }
+    .score { min-width: 36px; text-align: center; font-size: 12px; font-weight: 700; background: #0f172a; color: var(--accent); padding: 4px 6px; border-radius: 6px; }
+    .body { flex: 1; min-width: 0; }
+    .title { font-size: 14px; line-height: 1.4; font-weight: 600; }
+    .sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>宇和島 注目20件（市役所除外）</h1>
+    <div class="meta" id="meta">読み込み中...</div>
+    <div class="tabs" id="tabs"></div>
+  </header>
+  <main id="list"></main>
+  <script>
+    const READ_KEY = "uwajima_read_v1";
+    const readSet = new Set(JSON.parse(localStorage.getItem(READ_KEY) || "[]"));
+    let allItems = [];
+    let currentCat = "すべて";
+
+    function renderTabs(items) {
+      const cats = ["すべて", ...new Set(items.map(i => i.category))];
+      const el = document.getElementById("tabs");
+      el.innerHTML = "";
+      cats.forEach(cat => {
+        const btn = document.createElement("button");
+        btn.className = "tab" + (cat === currentCat ? " active" : "");
+        const count = cat === "すべて" ? items.length : items.filter(i => i.category === cat).length;
+        btn.textContent = `${cat} (${count})`;
+        btn.onclick = () => { currentCat = cat; renderTabs(items); renderList(); };
+        el.appendChild(btn);
+      });
+    }
+
+    function renderList() {
+      const list = document.getElementById("list");
+      const items = currentCat === "すべて" ? allItems : allItems.filter(i => i.category === currentCat);
+      list.innerHTML = "";
+      items.forEach(item => {
+        const a = document.createElement("a");
+        a.className = "row" + (readSet.has(item.url) ? " read" : "");
+        a.href = item.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        a.onclick = () => {
+          readSet.add(item.url);
+          localStorage.setItem(READ_KEY, JSON.stringify([...readSet]));
+          a.classList.add("read");
+        };
+        a.innerHTML = `
+          <div class="score">${item.score}</div>
+          <div class="body">
+            <div class="title">${escapeHtml(item.title)}</div>
+            <div class="sub">${escapeHtml(item.category)} ・ ${escapeHtml(item.source)}</div>
+          </div>
+        `;
+        list.appendChild(a);
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    fetch(`./feed.json?t=${Date.now()}`)
+      .then(r => r.json())
+      .then(data => {
+        allItems = data.items || [];
+        document.getElementById("meta").textContent = `更新: ${new Date(data.updated_at).toLocaleString("ja-JP")} / ${allItems.length}件`;
+        renderTabs(allItems);
+        renderList();
+      })
+      .catch(() => {
+        document.getElementById("meta").textContent = "feed.json の読み込みに失敗（Actionsを1回実行してください）";
+      });
+  </script>
+</body>
+</html>
