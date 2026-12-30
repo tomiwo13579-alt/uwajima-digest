@@ -1,0 +1,8 @@
+{
+  "name": "宇和島 注目20件",
+  "short_name": "宇和島20件",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0f172a"
+}
