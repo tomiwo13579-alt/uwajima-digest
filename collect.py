@@ -101,7 +101,7 @@ def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> in
 
     if category in ("交通", "報道"):
         score += 15
-    elif category == "SNS・話題":
+    elif category in ("SNS・話題", "Instagram"):
         score += 10
     if any(w in item["title"] for w in HIGH_IMPACT_WORDS):
         score += 25
@@ -116,6 +116,7 @@ def main() -> None:
 
     seen_titles = set()
     news_items = []
+    insta_items = []
     sns_items = []
 
     for category, query in NEWS_QUERIES:
@@ -146,17 +147,22 @@ def main() -> None:
                 "pub_date": pub_dt.isoformat(),
                 "score": calc_score(row, category, pub_dt, now),
             }
-            if category == "SNS・話題":
+            if category == "Instagram":
+                insta_items.append(entry)
+            elif category == "SNS・話題":
                 sns_items.append(entry)
             else:
                 news_items.append(entry)
 
     news_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
+    insta_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
     sns_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
 
-    selected_sns = sns_items[:6]
-    selected_news = news_items[: (20 - len(selected_sns))]
-    top_20 = selected_news + selected_sns
+    # Instagram枠を最大4件、その他SNS枠を最大4件確保し、残りを報道・産業・交通で埋める
+    selected_insta = insta_items[:4]
+    selected_sns = sns_items[:4]
+    selected_news = news_items[: (20 - len(selected_insta) - len(selected_sns))]
+    top_20 = selected_news + selected_insta + selected_sns
     top_20.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
 
     payload = {
@@ -172,7 +178,8 @@ def main() -> None:
 
     print(
         f"Saved {len(top_20)} items "
-        f"(news={len(selected_news)}, sns={len(selected_sns)}) to docs/feed.json"
+        f"(news={len(selected_news)}, insta={len(selected_insta)}, sns={len(selected_sns)}) "
+        f"to docs/feed.json"
     )
 
 
