@@ -53,7 +53,7 @@ BASE_EVENT_QUERIES = [
     f"宇和島 NPO OR 市民活動 開催 when:{EVENT_DAYS_AHEAD + 14}d",
 ]
 
-# 開催期間が判明しているイベント（実際の開催期間に合わせて更新）
+# 開催期間・開催日が判明しているイベント（実際の開催日に合わせて更新）
 SEASONAL_EVENTS = [
     {
         "title": "三間イルミネーション",
@@ -63,15 +63,22 @@ SEASONAL_EVENTS = [
         "url": "https://www.uwajima.org/event/",
         "source": "うわじま観光ガイド",
     },
+    {
+        "title": "宇和島市 二十歳のつどい",
+        "query": "宇和島 二十歳のつどい",
+        "start": "2027-01-02",
+        "end": "2027-01-02",
+        "url": "https://www.city.uwajima.ehime.jp/calendar/",
+        "source": "宇和島市役所",
+    },
 ]
 
-# 公式ページの個別取得対象（/event/ は除外）
+# 公式ページの個別取得対象（南予文化会館は除外）
 EVENT_SOURCES = [
     ("宇和島市役所", "https://www.city.uwajima.ehime.jp/calendar/"),
     ("うわじま観光ガイド", "https://www.uwajima.org/event/"),
     ("うわじま観光ガイド", "https://www.uwajima.org/news/topics/"),
     ("宇和島商工会議所", "https://www.uwajima-cci.or.jp/eventinfo/"),
-    ("南予文化会館", "https://nanbun.uwajimahall.com/events/"),
 ]
 
 HIGH_IMPACT_WORDS = (
@@ -87,6 +94,7 @@ ZEN_TO_HAN = str.maketrans({
     "～": "~",
     "〜": "~",
 })
+
 
 def normalize_text(text: str) -> str:
     text = html.unescape(text or "")
@@ -218,6 +226,13 @@ def is_excluded(item: dict) -> bool:
     return False
 
 
+def is_misdated_hatachi(title: str, date_key: str) -> bool:
+    """二十歳のつどいは2027-01-02のみ許可し、1月3日など別日への誤登録を防ぐ"""
+    if "二十歳のつどい" in title or "はたちのつどい" in title or "成人式" in title:
+        return date_key != "2027-01-02"
+    return False
+
+
 def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> int:
     score = 50
     age_days = max(0.0, (now - pub_dt).total_seconds() / 86400)
@@ -313,7 +328,11 @@ def extract_events_from_entry(
         if re.search(pattern, combined):
             matched_keys.add(date_key)
 
+    added = False
     for date_key in sorted(matched_keys):
+        if is_misdated_hatachi(title, date_key):
+            continue
+
         norm = re.sub(r"\s+", "", title)
         dedup_key = f"{date_key}:{norm}"
         if dedup_key in seen:
@@ -326,8 +345,9 @@ def extract_events_from_entry(
                 "source": row["source"],
             }
         )
+        added = True
 
-    return bool(matched_keys)
+    return added
 
 
 def get_active_seasonal_events(target_dates: dict[str, dict]) -> list[dict]:
