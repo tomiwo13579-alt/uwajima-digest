@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: main
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -36,5 +38,6 @@ jobs:
             echo "No changes"
           else
             git commit -m "chore: update daily feed.json"
-            git push
+            git pull --rebase origin main
+            git push origin HEAD:main
           fi
