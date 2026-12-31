@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-31T05:55:55.415972+00:00",
+  "updated_at": "2026-12-31T06:04:16.931220+00:00",
   "range_days": 4,
   "count": 20,
   "items": [
@@ -113,7 +113,7 @@
       "source": "Instagram",
       "category": "Instagram",
       "pub_date": "2026-12-27T10:44:31+00:00",
-      "score": 86
+      "score": 85
     },
     {
       "title": "声掛け 宇和島市新田町1丁目の路上 - 愛媛新聞",
@@ -124,12 +124,12 @@
       "score": 84
     },
     {
-      "title": "六角精児さんが語るディーゼル王国・四国の魅力 秘境駅に終点感も (朝日新聞) - Yahoo!ニュース",
-      "url": "https://news.google.com/rss/articles/CBMijgFBVV95cUxPTTl5WnBSVUVxZWRkMFJjTUhfTXNJbzRLWXlMd1NCVmRXajhPRG54RlVWbDNpdzlyNzk2OUFVM210UFN0T3ltUlVRVkM0MEowYi0yYzR4NklncHBHSzBfLXZYdEg0TmhycjlxQXJwX0dpREV3czQzT2VlaXZtSjJXQnMtM1ZCUFh3TUl2WmJR?oc=5",
-      "source": "Yahoo!ニュース",
+      "title": "災害に井戸 自治体掘削 断水の代替水源に期待 国、指針策定で整備後押し - 中部経済新聞",
+      "url": "https://news.google.com/rss/articles/CBMic0FVX3lxTE9ScXNscEhnenNmQ2l6RVJleFA1M3J2d0stNVFGcExpdGIyX3RlNlktTThrdWFfWlNTLWp4SXBqVmMyRE9rWUJPcGR5RWV6T0lTSFBoei1LS29RZUNyaGNsVExsQzM4RS0yMDllRmlCb1ZuM0k?oc=5",
+      "source": "中部経済新聞",
       "category": "報道",
-      "pub_date": "2026-12-30T23:00:18+00:00",
-      "score": 83
+      "pub_date": "2026-12-30T20:00:00+00:00",
+      "score": 82
     },
     {
       "title": "出番に㉒【真美junior「舞」（宇和島・松山・西条）】2026えひめYOSAKOI祭り(10.18）~大洲市~ - YouTube",
@@ -170,11 +170,6 @@
       "label": "12月31日(木)・今日",
       "events": [
         {
-          "title": "27 2026/12/27 28 2026/12/28 29 2026/12/29 30 2026/12/30 31 2026/12/31 1 2027/1/1 2 2027/1/2",
-          "url": "https://nanbun.uwajimahall.com/events/",
-          "source": "南予文化会館"
-        },
-        {
           "title": "三間イルミネーション",
           "url": "https://www.uwajima.org/event/",
           "source": "うわじま観光ガイド"
@@ -185,11 +180,6 @@
       "date": "2027-01-01",
       "label": "1月1日(金)",
       "events": [
-        {
-          "title": "27 2026/12/27 28 2026/12/28 29 2026/12/29 30 2026/12/30 31 2026/12/31 1 2027/1/1 2 2027/1/2",
-          "url": "https://nanbun.uwajimahall.com/events/",
-          "source": "南予文化会館"
-        },
         {
           "title": "三間イルミネーション",
           "url": "https://www.uwajima.org/event/",
@@ -212,14 +202,14 @@
           "source": "うわじま観光ガイド"
         },
         {
-          "title": "27 2026/12/27 28 2026/12/28 29 2026/12/29 30 2026/12/30 31 2026/12/31 1 2027/1/1 2 2027/1/2",
-          "url": "https://nanbun.uwajimahall.com/events/",
-          "source": "南予文化会館"
-        },
-        {
           "title": "三間イルミネーション",
           "url": "https://www.uwajima.org/event/",
           "source": "うわじま観光ガイド"
+        },
+        {
+          "title": "宇和島市 二十歳のつどい",
+          "url": "https://www.city.uwajima.ehime.jp/calendar/",
+          "source": "宇和島市役所"
         }
       ]
     },
@@ -227,11 +217,6 @@
       "date": "2027-01-03",
       "label": "1月3日(日)",
       "events": [
-        {
-          "title": "愛媛で「二十歳のつどい」など1月3日と10日に集中 対象者は1．2万人台 減少傾向続く【愛媛】 - ｄメニューニュース",
-          "url": "https://news.google.com/rss/articles/CBMid0FVX3lxTFBNUm1KS0Z2NTFPQ2puY3pNUlA5d1NMNXVZeUsyTVVwNVl0T1E4T1QwSmI4TFppMzVTZW5MOWxDbWR0SjhZM010MTd5OTVCX1RaUWN0U2tfdXR6LVZJREJPTTNuYldCaVZvdDh2UmY3czNoY3V6SzhZ0gF8QVVfeXFMTlU4RVRCVG9HVDdEOS1hcmFhakRSc2VvTlVuT1JkbEpybS1uVVlHcmt4c1pxRTVHalQ2MkJJSHc5ZjhzLTR1emtob1FVcEoxNENJd3VOc002ZGNHdkNVaDFBbHdFYTlpbTA3c3dyUk04QXQ1RjZuMnM1SFlpZA?oc=5",
-          "source": "ｄメニューニュース"
-        },
         {
           "title": "三間イルミネーション",
           "url": "https://www.uwajima.org/event/",
