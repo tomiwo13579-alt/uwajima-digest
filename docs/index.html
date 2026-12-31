@@ -101,3 +101,51 @@
         list.appendChild(a);
       });
     }
+
+    function renderEvents(days) {
+      const wrap = document.getElementById("events");
+      wrap.innerHTML = "";
+      if (!days || !days.length) {
+        wrap.innerHTML = '<div class="ev-empty">イベントデータがありません（Actionsを再実行してください）</div>';
+        return;
+      }
+      days.forEach(day => {
+        const card = document.createElement("div");
+        card.className = "day-card";
+        let html = `<div class="day-title">${escapeHtml(day.label)}</div>`;
+        if (!day.events || !day.events.length) {
+          html += `<div class="ev-empty">該当する自動取得イベントはありません</div>`;
+        } else {
+          day.events.forEach(ev => {
+            html += `
+              <a class="ev-item" href="${escapeHtml(ev.url)}" target="_blank" rel="noopener noreferrer">
+                <div>${escapeHtml(ev.title)}</div>
+                <div class="ev-src">${escapeHtml(ev.source)}</div>
+              </a>
+            `;
+          });
+        }
+        card.innerHTML = html;
+        wrap.appendChild(card);
+      });
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    fetch(`./feed.json?t=${Date.now()}`)
+      .then(r => r.json())
+      .then(data => {
+        allItems = data.items || [];
+        document.getElementById("meta").textContent = `更新: ${new Date(data.updated_at).toLocaleString("ja-JP")} / ${allItems.length}件`;
+        renderTabs(allItems);
+        renderList();
+        renderEvents(data.events_by_day || []);
+      })
+      .catch(() => {
+        document.getElementById("meta").textContent = "feed.json の読み込みに失敗（Actionsを1回実行してください）";
+      });
+  </script>
+</body>
+</html>
