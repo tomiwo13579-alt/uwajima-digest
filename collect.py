@@ -165,7 +165,6 @@ def collect_events(today_jst: datetime) -> list[dict]:
         }
 
     seen = set()
-    undated_events = []
 
     for q in EVENT_QUERIES:
         try:
@@ -178,40 +177,16 @@ def collect_events(today_jst: datetime) -> list[dict]:
             title = row["title"]
             if not title:
                 continue
-            matched = extract_events_from_title(title, target_dates, row["source"], row["link"], seen)
-            if not matched:
-                norm = re.sub(r"\s+", "", title)
-                if norm not in seen:
-                    seen.add(norm)
-                    undated_events.append(
-                        {
-                            "title": title,
-                            "url": row["link"],
-                            "source": row["source"],
-                        }
-                    )
+            extract_events_from_title(title, target_dates, row["source"], row["link"], seen)
 
-    result = []
-    for key in sorted(target_dates.keys()):
-        info = target_dates[key]
-        result.append(
-            {
-                "date": info["date"],
-                "label": info["label"],
-                "events": info["events"][:8],
-            }
-        )
-
-    # 日付がタイトルに書かれていないイベント関連記事も別枠で残す（空になりにくくする）
-    if undated_events:
-        result.append(
-            {
-                "date": "undated",
-                "label": "開催日未記載・関連記事",
-                "events": undated_events[:6],
-            }
-        )
-    return result
+    return [
+        {
+            "date": target_dates[key]["date"],
+            "label": target_dates[key]["label"],
+            "events": target_dates[key]["events"][:8],
+        }
+        for key in sorted(target_dates.keys())
+    ]
 
 
 def main() -> None:
@@ -286,7 +261,7 @@ def main() -> None:
     print(
         f"Saved {len(top_20)} items "
         f"(news={len(selected_news)}, insta={len(selected_insta)}, sns={len(selected_sns)}) "
-        f"and {len(events_by_day)} event groups to docs/feed.json"
+        f"and {len(events_by_day)} event days to docs/feed.json"
     )
 
 
