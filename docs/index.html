@@ -51,10 +51,6 @@
     <div class="tabs" id="tabs"></div>
     <div class="sns-bar">
       <a class="ev-link" href="#events-section">イベント一覧</a>
-      <a class="ev-link" href="https://www.city.uwajima.ehime.jp/calendar/" target="_blank" rel="noopener noreferrer">市カレンダー</a>
-      <a class="ev-link" href="https://www.uwajima-cci.or.jp/" target="_blank" rel="noopener noreferrer">商工会議所</a>
-      <a class="ev-link" href="https://uwajima-npo-center.jp/" target="_blank" rel="noopener noreferrer">NPOセンター</a>
-      <a class="ev-link" href="https://hubplace.jp/" target="_blank" rel="noopener noreferrer">HubPLACE</a>
       <a href="https://www.instagram.com/explore/tags/%E5%AE%87%E5%92%8C%E5%B3%B6/" target="_blank" rel="noopener noreferrer">Instagram(#宇和島)</a>
       <a href="https://www.threads.com/search?q=%E5%AE%87%E5%92%8C%E5%B3%B6" target="_blank" rel="noopener noreferrer">Threads</a>
       <a href="https://www.google.com/search?q=site:threads.com+OR+site:threads.net+%E5%AE%87%E5%92%8C%E5%B3%B6&tbs=qdr:w" target="_blank" rel="noopener noreferrer">Threads(1週間)</a>
@@ -65,7 +61,7 @@
   </header>
   <main id="list"></main>
   <section class="events-wrap" id="events-section">
-    <h2>宇和島市内イベント（今日〜4日後・市役所/商工会議所/NPO含む）</h2>
+    <h2>宇和島市内イベント（今日〜4日後・自動取得）</h2>
     <div id="events"></div>
   </section>
   <script>
@@ -142,7 +138,7 @@
         card.className = "day-card";
         let html = `<div class="day-title">${escapeHtml(day.label)}</div>`;
         if (!Array.isArray(day.events) || !day.events.length) {
-          html += `<div class="ev-empty">自動取得できた予定なし（上のボタンから市カレンダー・商工会議所・NPOを確認）</div>`;
+          html += `<div class="ev-empty">該当する自動取得イベントはありません</div>`;
         } else {
           day.events.forEach(ev => {
             html += `
