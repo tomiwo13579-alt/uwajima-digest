@@ -79,8 +79,7 @@ HIGH_IMPACT_WORDS = (
     "運休", "通行止め", "倒産", "閉鎖", "撤退", "補助", "判決", "感染",
 )
 
-ZEN_TO_HAN = str.maketrans("０１２３４５６７８９／－～〜", "0123456789/--~~")
-
+ZEN_TO_HAN = str.maketrans("０１２３４５６７８９／－～", "0123456789/--~")
 
 def normalize_text(text: str) -> str:
     text = html.unescape(text or "")
