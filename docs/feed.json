@@ -1,5 +1,5 @@
 {
-  "updated_at": "2026-12-31T06:16:15.051291+00:00",
+  "updated_at": "2026-12-31T07:06:12.333634+00:00",
   "range_days": 4,
   "count": 20,
   "items": [
@@ -10,6 +10,14 @@
       "category": "報道",
       "pub_date": "2026-12-27T10:24:13+00:00",
       "score": 105
+    },
+    {
+      "title": "🥩🕺🏼🍺 先日、宇和島市内のもつ鍋三昌さんにて 弊社の忘年会を行いました🍻 もつ鍋や焼肉などその他色々な料理を 出していただきました🍗🥩🍲 お腹いっぱい食べました🤤 今年もおかげさまで怪我なく、無事故で 工事を終えることができました🚧✨ 弊社にたくさんご依頼をいただき - Instagram",
+      "url": "https://news.google.com/rss/articles/CBMiUkFVX3lxTE52QmM0YnZiUXF0ZDVUdVotb1FXUU5xUGEteUZZUW5GVG5YUm42am1PQWhvblNvNkx1b0tmWWRhRlFCOHYwX1g0ajBMNFRrYmljeWc?oc=5",
+      "source": "Instagram",
+      "category": "Instagram",
+      "pub_date": "2026-12-31T02:00:01+00:00",
+      "score": 103
     },
     {
       "title": "松山市水泥町で火災 煙上がる - https://newsdigest.jp/",
@@ -73,7 +81,7 @@
       "source": "朝日新聞",
       "category": "報道",
       "pub_date": "2026-12-30T01:30:01+00:00",
-      "score": 94
+      "score": 93
     },
     {
       "title": "⁡愛媛日産自動車 宇和島和霊店です😊 12月29日(火)~1月3日(日)は年末年始休業とさせて頂きます⛄️ ⁡ 事故、故障など緊急の場合は 愛媛日産緊急サポートセンターをご利用下さい ☎0120-207-230(24時間年中無休) ⁡ 新年は1月4日(月)より営業開始致します。 ご迷惑を - Instagram",
@@ -82,14 +90,6 @@
       "category": "Instagram",
       "pub_date": "2026-12-28T12:02:38+00:00",
       "score": 91
-    },
-    {
-      "title": "松山道西予宇和ー宇和島北ＩＣ、積雪のため一時通行止め - 47NEWS",
-      "url": "https://news.google.com/rss/articles/CBMiS0FVX3lxTE05UHQxWHA0THdiRW9VN2I5N2NfenFTUEEwVTJ3YkFPRUY4SUV5eGxxNE1ibGN0THZ0TzE4S3hxZjhDZGk1QWk2S2FoZw?oc=5",
-      "source": "47NEWS",
-      "category": "報道",
-      "pub_date": "2026-12-27T06:34:00+00:00",
-      "score": 90
     },
     {
       "title": "⁡【年末年始休暇のお知らせ】 ⁡ こんにちは❄️ #愛媛トヨタToPTown宇和島 です❕ ⁡ 誠に勝手ではございますが、 12/29(火)~1/5(火)まで年末年始休暇をいただきます。 ⁡ 万が一の事故・故障の際は ｢愛媛トヨタお客様サポートデスク｣ 📞0120-333-125を ご利用いただきますよ - Instagram",
@@ -108,11 +108,11 @@
       "score": 88
     },
     {
-      "title": "こんにちは⛄️ 愛媛トヨペット（株） ToP Town宇和島です♪ 本年の営業は終了いたしました。 休業日 2026年12月28日(月)~2027年1月4日(月) 事故･故障でお困りの際は 愛媛トヨペット㈱HPをご覧ください。 営業再開日は 2027年1月5日(火)9:30~です。 2026年もたくさんのお - Instagram",
-      "url": "https://news.google.com/rss/articles/CBMiVkFVX3lxTE1uSVdpU21kSXhxZFphZFRaM3VNbDJlT1UyaWFTUFpwc2Q0ZmhBaGJMX3JkREk4Y0ZxRVZFSExyZ3p1SzZVUzk2SWRzM2hObllWTU5KYWtR?oc=5",
-      "source": "Instagram",
-      "category": "Instagram",
-      "pub_date": "2026-12-27T10:44:31+00:00",
+      "title": "県内の最新ニュース - テレビ愛媛",
+      "url": "https://news.google.com/rss/articles/CBMiYkFVX3lxTE4ycUhPdXF5V0VWS1NWQlJDOTlzRHBpaEpTOF9rc3NjOUFhMk1TajFSU3RrTnNidG5rWGctMFlMckRyb3V3UEREczExUHo5cFJvTE5ub2VLazYtTktMZVE4Rm5R?oc=5",
+      "source": "テレビ愛媛",
+      "category": "報道",
+      "pub_date": "2026-12-28T10:00:00+00:00",
       "score": 85
     },
     {
@@ -148,20 +148,20 @@
       "score": 79
     },
     {
-      "title": "『ヨットで買い出し！？Ｄａｙ45、松山観光？？？』 - アメーバブログ",
-      "url": "https://news.google.com/rss/articles/CBMiYkFVX3lxTE1VZHo2NmNRaHhUZmZmazAxeXFXbFRxeldONU5yWHFyMlRTeXJzekJRclBjalNPWHhfbjBfZFNaajFVdDlpbGFYa3JNNW5yMnhfZmYtQzB6N0prTjh6MURnSjRB?oc=5",
-      "source": "アメーバブログ",
-      "category": "SNS・話題",
-      "pub_date": "2026-12-31T02:52:35+00:00",
-      "score": 79
-    },
-    {
       "title": "れいら (@layla.clapton) on Threads - Threads",
       "url": "https://news.google.com/rss/articles/CBMijAFBVV95cUxPaGdXTEtWd3ZVQ09qcVhrbzZlM2FvYk1rd0JlN0IzajdzXy1TczFEVE9WNEctYXdWR2RVc2locUphT3Fjak50TzNWdk11MXpKeDRWZ1EwcjlIUDNhVFE0NnBUOHQzaDNyWGY2Y24zb05iRW0xdlBxT0Roa2FFTDZEaUQyOUcxNlBUWXctdA?oc=5",
       "source": "Threads",
       "category": "SNS・話題",
       "pub_date": "2026-12-31T02:29:34+00:00",
       "score": 79
+    },
+    {
+      "title": "『年末のご挨拶‼️』 - アメーバブログ",
+      "url": "https://news.google.com/rss/articles/CBMiX0FVX3lxTE9HQzhSemNJOGktUUN1ay1zaWFIQ0JEcHF4X0JsejB4bDAxaXo2VURLRWpDb1Vyc01lb3FWWmZtdnY3S1FyM2VUWTQxOENzWkR0d2JqbUZ5M0Qwbm82MTY0?oc=5",
+      "source": "アメーバブログ",
+      "category": "SNS・話題",
+      "pub_date": "2026-12-31T01:47:06+00:00",
+      "score": 78
     }
   ],
   "events_by_day": [
@@ -187,11 +187,6 @@
       "events": [
         {
           "title": "令和8年9月5日（土曜日）~令和9年1月18日（月曜日） 9時~17時（受付は16時30分まで） 休館日：火曜日（火曜日が祝日の場合は翌平日） 年末年始休館（12月29日~1月3日）",
-          "url": "https://www.city.uwajima.ehime.jp/calendar/",
-          "source": "宇和島市役所"
-        },
-        {
-          "title": "会 期：2026年10月16日（金曜日）~2027年1月11日（月曜日） 休 館 日：毎週火曜日（祝日の場合は翌平日）・1月1日（木曜日）※12月29日（火曜日）は開館 開館時間：9時~17時（受付は16時30分まで） ※やむを得ない事情により、会期などが変更になることがございます。",
           "url": "https://www.city.uwajima.ehime.jp/calendar/",
           "source": "宇和島市役所"
         },
