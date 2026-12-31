@@ -28,6 +28,40 @@ EXCLUDED_KEYWORDS = (
     "参加者募集",
 )
 
+AREA_FACILITY_WORDS = (
+    "宇和島",
+    "津島",
+    "三間",
+    "吉田",
+    "南楽園",
+    "道の駅",
+    "闘牛",
+    "和霊",
+    "宇和島城",
+    "鬼北",
+    "松野",
+    "南予",
+)
+
+# イベント欄に入りやすい無関係ノイズ（必要に応じて調整）
+EVENT_NOISE_KEYWORDS = (
+    "コーヒー",
+    "珈琲",
+    "焙煎",
+    "今日の入荷",
+    "年末年始休業",
+    "営業終了",
+    "自己紹介",
+    "福袋予約",
+)
+
+EVENT_POSITIVE_KEYWORDS = (
+    "イベント", "まつり", "祭", "フェス", "マルシェ", "展示", "展",
+    "体験", "講座", "セミナー", "説明会", "大会", "コンサート", "ライブ",
+    "花火", "イルミネーション", "ライトアップ", "初詣", "闘牛", "市場",
+    "開催", "催し", "つどい", "見学会", "ウォーク", "教室",
+)
+
 NEWS_QUERIES = [
     ("報道", "宇和島 ニュース when:4d"),
     ("報道", "宇和島 事件 事故 裁判 when:4d"),
@@ -42,15 +76,15 @@ NEWS_QUERIES = [
     ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:4d"),
 ]
 
-# 検索期間（当日〜4日後）のイベントを拾いやすくするため短めに分割
+# 市内エリア・主要施設も含めて広くイベントを拾う
 BASE_EVENT_QUERIES = [
-    f"宇和島 イベント when:{EVENT_DAYS_AHEAD + 7}d",
-    f"宇和島 まつり when:{EVENT_DAYS_AHEAD + 14}d",
-    f"宇和島 マルシェ OR 展示 OR 体験 when:{EVENT_DAYS_AHEAD + 14}d",
-    f"宇和島 イルミネーション OR 花火 OR ライブ when:{EVENT_DAYS_AHEAD + 14}d",
-    f"宇和島 講座 OR セミナー OR 説明会 when:{EVENT_DAYS_AHEAD + 10}d",
-    f"宇和島 商工会議所 開催 when:{EVENT_DAYS_AHEAD + 14}d",
-    f"宇和島 NPO OR 市民活動 開催 when:{EVENT_DAYS_AHEAD + 14}d",
+    f"宇和島 イベント when:{EVENT_DAYS_AHEAD + 10}d",
+    f"宇和島 まつり OR 祭 OR フェス when:{EVENT_DAYS_AHEAD + 14}d",
+    f"宇和島 展示 OR 体験 OR 講座 OR 大会 when:{EVENT_DAYS_AHEAD + 14}d",
+    f"宇和島 イルミネーション OR ライトアップ OR 初詣 when:{EVENT_DAYS_AHEAD + 14}d",
+    f"(津島 OR 三間 OR 吉田 OR 南楽園 OR 道の駅) イベント OR 開催 when:{EVENT_DAYS_AHEAD + 14}d",
+    f"(闘牛 OR 和霊 OR 宇和島城) イベント OR 開催 OR 参拝 when:{EVENT_DAYS_AHEAD + 14}d",
+    f"宇和島 商工会議所 OR NPO OR 公民館 開催 when:{EVENT_DAYS_AHEAD + 14}d",
 ]
 
 # 開催期間・開催日が判明しているイベント（実際の開催日に合わせて更新）
@@ -73,7 +107,7 @@ SEASONAL_EVENTS = [
     },
 ]
 
-# 公式ページの個別取得対象（南予文化会館は除外）
+# 公式ページの個別取得対象（南予文化会館・南楽園URLは除外し、市役所カレンダー側で判定）
 EVENT_SOURCES = [
     ("宇和島市役所", "https://www.city.uwajima.ehime.jp/calendar/"),
     ("うわじま観光ガイド", "https://www.uwajima.org/event/"),
@@ -148,8 +182,34 @@ def fetch_rss(query: str) -> list[dict]:
     return items
 
 
+def _detect_heading_month(html_text: str) -> int | None:
+    """ページ内の月見出し（例: 2027年1月 / 1月カレンダー）から基準月を推定"""
+    m = re.search(r"(?:20\d{2}\s*年\s*)?(\d{1,2})\s*月(?:\s*カレンダー|\s*予定|\s*イベント)?", normalize_text(html_text[:4000]))
+    if not m:
+        return None
+    month = int(m.group(1))
+    return month if 1 <= month <= 12 else None
+
+
+def _extract_data_date_text(tag_attrs: str, default_month: int | None) -> str:
+    """data-* 属性から日付表記を組み立てる"""
+    # 例: data-date="2027-01-02" または data-ymd="20270102"
+    m_ymd = re.search(r'data-(?:date|ymd|day-date)=["\']?(20\d{2})[-/]?(\d{2})[-/]?(\d{2})["\']?', tag_attrs, re.I)
+    if m_ymd:
+        return f"{int(m_ymd.group(2))}月{int(m_ymd.group(3))}日 "
+
+    # 例: data-month="1" data-day="2"
+    m_m = re.search(r'data-month=["\']?(\d{1,2})["\']?', tag_attrs, re.I)
+    m_d = re.search(r'data-day=["\']?(\d{1,2})["\']?', tag_attrs, re.I)
+    if m_d:
+        month = int(m_m.group(1)) if m_m else default_month
+        if month:
+            return f"{month}月{int(m_d.group(1))}日 "
+    return ""
+
+
 def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
-    """公式HTMLのリンク・行単位テキストから日付付きイベント候補を抽出する"""
+    """公式HTMLのリンク・表・td・見出し＋直後テキスト・data-*からイベント候補を抽出する"""
     req = urllib.request.Request(
         page_url,
         headers={"User-Agent": "Mozilla/5.0 (compatible; UwajimaDigestBot/1.0)"},
@@ -165,56 +225,110 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
     except LookupError:
         html_text = raw.decode("utf-8", errors="replace")
 
+    default_month = _detect_heading_month(html_text)
     results: list[dict] = []
     seen_local: set[str] = set()
 
+    def add_candidate(title: str, link: str, extra_prefix: str = "") -> None:
+        merged = normalize_text(f"{extra_prefix}{title}")
+        if len(merged) < 4 or len(merged) > 220:
+            return
+        key = f"{merged}|{link}"
+        if key in seen_local:
+            return
+        seen_local.add(key)
+        results.append(
+            {
+                "title": merged,
+                "description": "",
+                "link": link,
+                "source": source_name,
+                "from_official": True,
+            }
+        )
+
+    # 1. リンクテキスト（data-* 属性も加味）
     for m in re.finditer(
-        r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
+        r'<a\b([^>]*)href=["\']([^"\']+)["\']([^>]*)>(.*?)</a>',
         html_text,
         re.DOTALL | re.IGNORECASE,
     ):
-        href, inner = m.group(1).strip(), m.group(2)
+        attrs = f"{m.group(1)} {m.group(3)}"
+        href, inner = m.group(2).strip(), m.group(4)
         title = normalize_text(inner)
-        if len(title) < 4 or len(title) > 140:
-            continue
-        if not re.search(r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})", title):
-            continue
+        prefix = _extract_data_date_text(attrs, default_month)
         full_url = urllib.parse.urljoin(page_url, href)
-        key = f"{title}|{full_url}"
-        if key in seen_local:
-            continue
-        seen_local.add(key)
-        results.append(
-            {
-                "title": title,
-                "description": "",
-                "link": full_url,
-                "source": source_name,
-            }
+        has_date = bool(re.search(r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})", prefix + title))
+        is_official_event = source_name == "宇和島市役所" and any(
+            k in (prefix + title) for k in EVENT_POSITIVE_KEYWORDS + AREA_FACILITY_WORDS
         )
+        if has_date or is_official_event:
+            add_candidate(title, full_url, prefix)
 
-    for block in re.findall(r"<(?:tr|li)\b[^>]*>.*?</(?:tr|li)>", html_text, re.DOTALL | re.IGNORECASE):
-        text = normalize_text(block)
-        if len(text) < 6 or len(text) > 200:
+    # 2. tr / td / li / dl / article ブロック（カレンダーのセル単位も取得）
+    for m in re.finditer(
+        r"<(tr|td|li|dt|dd|article)\b([^>]*)>(.*?)</\1>",
+        html_text,
+        re.DOTALL | re.IGNORECASE,
+    ):
+        tag_name, attrs, inner = m.group(1).lower(), m.group(2), m.group(3)
+        text = normalize_text(inner)
+        prefix = _extract_data_date_text(attrs, default_month)
+
+        # td の場合、先頭が「2」や「2日」など単日数字なら月見出しと紐づける
+        if tag_name == "td" and default_month and not prefix:
+            day_m = re.match(r"^(\d{1,2})\s*日?\s+(.+)$", text)
+            if day_m:
+                day_num = int(day_m.group(1))
+                if 1 <= day_num <= 31:
+                    prefix = f"{default_month}月{day_num}日 "
+                    text = day_m.group(2)
+
+        merged = normalize_text(prefix + text)
+        if len(merged) < 6 or len(merged) > 260:
             continue
-        if not re.search(r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})", text):
+        if not re.search(r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})", merged):
             continue
-        link_m = re.search(r'href=["\']([^"\']+)["\']', block, re.IGNORECASE)
+
+        link_m = re.search(r'href=["\']([^"\']+)["\']', inner, re.IGNORECASE)
         full_url = urllib.parse.urljoin(page_url, link_m.group(1).strip()) if link_m else page_url
-        key = f"row|{text}|{full_url}"
-        if key in seen_local:
-            continue
-        seen_local.add(key)
-        results.append(
-            {
-                "title": text,
-                "description": "",
-                "link": full_url,
-                "source": source_name,
-            }
-        )
+        add_candidate(text, full_url, prefix)
 
-    return results[:60]
+    # 3. 見出し（h2/h3/h4）＋直後テキスト
+    for m in re.finditer(
+        r"<h[2-4]\b([^>]*)>(.*?)</h[2-4]>\s*(?:<(?:p|div|ul|ol|dl|table)\b[^>]*>(.*?)</(?:p|div|ul|ol|dl|table)>)?",
+        html_text,
+        re.DOTALL | re.IGNORECASE,
+    ):
+        attrs = m.group(1)
+        heading_txt = normalize_text(m.group(2))
+        after_txt = normalize_text(m.group(3) or "")
+        prefix = _extract_data_date_text(attrs, default_month)
+        combined_h = normalize_text(f"{prefix}{heading_txt} {after_txt[:140]}")
+        if len(combined_h) < 6:
+            continue
+        if re.search(r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})", combined_h) or (
+            source_name == "宇和島市役所" and any(w in combined_h for w in AREA_FACILITY_WORDS + EVENT_POSITIVE_KEYWORDS)
+        ):
+            link_m = re.search(r'href=["\']([^"\']+)["\']', m.group(0), re.IGNORECASE)
+            full_url = urllib.parse.urljoin(page_url, link_m.group(1).strip()) if link_m else page_url
+            add_candidate(f"{heading_txt} {after_txt[:80]}", full_url, prefix)
+
+    # 4. data-date / data-day を持つ任意要素（div / span / button / section 等）
+    for m in re.finditer(
+        r"<([a-z0-9]+)\b([^>]*\bdata-(?:date|ymd|day|day-date)=[^>]*)>(.*?)</\1>",
+        html_text,
+        re.DOTALL | re.IGNORECASE,
+    ):
+        attrs, inner = m.group(2), m.group(3)
+        prefix = _extract_data_date_text(attrs, default_month)
+        body = normalize_text(inner)
+        if prefix and body:
+            link_m = re.search(r'href=["\']([^"\']+)["\']', inner, re.IGNORECASE)
+            full_url = urllib.parse.urljoin(page_url, link_m.group(1).strip()) if link_m else page_url
+            add_candidate(body[:160], full_url, prefix)
+
+    return results[:160]
 
 
 def is_excluded(item: dict) -> bool:
@@ -231,6 +345,18 @@ def is_misdated_hatachi(title: str, date_key: str) -> bool:
     if "二十歳のつどい" in title or "はたちのつどい" in title or "成人式" in title:
         return date_key != "2027-01-02"
     return False
+
+
+def is_event_noise(row: dict) -> bool:
+    """イベント欄向けのノイズ判定（公式ソース・シーズンイベントは原則除外しない）"""
+    if row.get("from_official"):
+        return False
+    title = row.get("title", "")
+    if any(w in title for w in EVENT_NOISE_KEYWORDS):
+        return True
+    has_area = any(w in title for w in AREA_FACILITY_WORDS)
+    has_event_word = any(w in title for w in EVENT_POSITIVE_KEYWORDS)
+    return not (has_area or has_event_word)
 
 
 def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> int:
@@ -301,6 +427,9 @@ def extract_events_from_entry(
     seen: set,
 ) -> bool:
     """検索期間（target_dates）に一致する日付があるイベントのみ格納する"""
+    if is_event_noise(row):
+        return False
+
     title = row["title"]
     combined = f"{title} {row.get('description', '')}".strip()
     matched_keys: set[str] = set()
@@ -449,7 +578,7 @@ def collect_events(today_jst: datetime) -> list[dict]:
         {
             "date": target_dates[key]["date"],
             "label": target_dates[key]["label"],
-            "events": target_dates[key]["events"][:15],
+            "events": target_dates[key]["events"][:20],
         }
         for key in sorted(target_dates.keys())
     ]
