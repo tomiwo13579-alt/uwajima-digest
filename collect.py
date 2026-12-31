@@ -449,3 +449,7 @@ def resolve_year(month: int, base_dt: datetime) -> int:
     """年末年始またぎを考慮して対象年を推定"""
     year = base_dt.year
     if base_dt.month == 12 and month == 1:
+        year += 1
+    elif base_dt.month == 1 and month == 12:
+        year -= 1
+    return year
