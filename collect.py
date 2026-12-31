@@ -1,11 +1,14 @@
 import json
 import os
 import re
+import socket
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
+
+socket.setdefaulttimeout(12)
 
 JST = timezone(timedelta(hours=9))
 DAYS_LIMIT = 4
@@ -38,12 +41,10 @@ NEWS_QUERIES = [
     ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:4d"),
 ]
 
-EVENT_SOURCES = [
-    ("宇和島市公式カレンダー", "https://www.city.uwajima.ehime.jp/calendar/"),
-    ("宇和島市公式イベント一覧", "https://www.city.uwajima.ehime.jp/soshiki/list7-1.html"),
-    ("宇和島商工会議所", "https://www.uwajima-cci.or.jp/"),
-    ("宇和島NPOセンター", "https://uwajima-npo-center.jp/"),
-    ("HubPLACE(市民活動)", "https://hubplace.jp/"),
+EVENT_QUERIES = [
+    "宇和島 イベント 開催",
+    "宇和島 まつり OR 展示 OR 体験 OR イルミネーション",
+    "宇和島 (市役所 OR 商工会議所 OR NPO OR 市民活動) (イベント OR セミナー OR 講座 OR 開催)",
 ]
 
 HIGH_IMPACT_WORDS = (
@@ -64,19 +65,15 @@ def parse_pub_date(pub_date_str: str) -> datetime | None:
         return None
 
 
-def fetch_url(url: str) -> bytes:
+def fetch_rss(query: str) -> list[dict]:
+    encoded = urllib.parse.quote(query)
+    url = f"https://news.google.com/rss/search?q={encoded}&hl=ja&gl=JP&ceid=JP:ja"
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "Mozilla/5.0 (compatible; UwajimaDigestBot/1.0)"},
     )
-    with urllib.request.urlopen(req, timeout=20) as res:
-        return res.read()
-
-
-def fetch_rss(query: str) -> list[dict]:
-    encoded = urllib.parse.quote(query)
-    url = f"https://news.google.com/rss/search?q={encoded}&hl=ja&gl=JP&ceid=JP:ja"
-    xml_data = fetch_url(url)
+    with urllib.request.urlopen(req, timeout=10) as res:
+        xml_data = res.read()
 
     root = ET.fromstring(xml_data)
     items = []
@@ -124,36 +121,33 @@ def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> in
     return score
 
 
-def extract_events_from_text(
-    text: str,
+def extract_events_from_title(
+    title: str,
     target_dates: dict[str, dict],
     source_name: str,
     source_url: str,
     seen: set,
-) -> None:
-    clean = re.sub(r"<[^>]+>", "\n", text)
-    clean = re.sub(r"&nbsp;", " ", clean)
-    lines = [re.sub(r"\s+", " ", line).strip() for line in clean.splitlines()]
-
-    for line in lines:
-        if len(line) < 6 or len(line) > 140:
-            continue
-        for date_key, info in target_dates.items():
-            m, d = info["month"], info["day"]
-            pattern = rf"(?<!\d)(?:0?{m}\s*月\s*0?{d}\s*日|0?{m}/0?{d})(?!\d)"
-            if re.search(pattern, line):
-                norm = re.sub(r"\s+", "", line)
-                dedup_key = f"{date_key}:{norm}"
-                if dedup_key in seen:
-                    continue
-                seen.add(dedup_key)
-                info["events"].append(
-                    {
-                        "title": line,
-                        "url": source_url,
-                        "source": source_name,
-                    }
-                )
+) -> bool:
+    """タイトル内に明示された日付（M月D日 / M/D）があれば該当日に振り分ける"""
+    matched = False
+    for date_key, info in target_dates.items():
+        m, d = info["month"], info["day"]
+        pattern = rf"(?<!\d)(?:0?{m}\s*月\s*0?{d}\s*日|0?{m}/0?{d})(?!\d)"
+        if re.search(pattern, title):
+            matched = True
+            norm = re.sub(r"\s+", "", title)
+            dedup_key = f"{date_key}:{norm}"
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            info["events"].append(
+                {
+                    "title": title,
+                    "url": source_url,
+                    "source": source_name,
+                }
+            )
+    return matched
 
 
 def collect_events(today_jst: datetime) -> list[dict]:
@@ -171,35 +165,53 @@ def collect_events(today_jst: datetime) -> list[dict]:
         }
 
     seen = set()
+    undated_events = []
 
-    for src_name, src_url in EVENT_SOURCES:
-        try:
-            html = fetch_url(src_url).decode("utf-8", errors="ignore")
-            extract_events_from_text(html, target_dates, src_name, src_url, seen)
-        except Exception as exc:
-            print(f"[WARN] event source failed ({src_url}): {exc}")
-
-    event_queries = [
-        "宇和島 イベント 開催",
-        "宇和島 まつり OR 展示 OR 体験",
-        "宇和島 (商工会議所 OR NPO OR 市民活動) (イベント OR セミナー OR 講座 OR 開催)",
-    ]
-    for q in event_queries:
+    for q in EVENT_QUERIES:
         try:
             rows = fetch_rss(q)
-            for row in rows:
-                extract_events_from_text(row["title"], target_dates, row["source"], row["link"], seen)
         except Exception as exc:
             print(f"[WARN] event rss failed ({q}): {exc}")
+            continue
 
-    return [
-        {
-            "date": target_dates[key]["date"],
-            "label": target_dates[key]["label"],
-            "events": target_dates[key]["events"][:8],
-        }
-        for key in sorted(target_dates.keys())
-    ]
+        for row in rows:
+            title = row["title"]
+            if not title:
+                continue
+            matched = extract_events_from_title(title, target_dates, row["source"], row["link"], seen)
+            if not matched:
+                norm = re.sub(r"\s+", "", title)
+                if norm not in seen:
+                    seen.add(norm)
+                    undated_events.append(
+                        {
+                            "title": title,
+                            "url": row["link"],
+                            "source": row["source"],
+                        }
+                    )
+
+    result = []
+    for key in sorted(target_dates.keys()):
+        info = target_dates[key]
+        result.append(
+            {
+                "date": info["date"],
+                "label": info["label"],
+                "events": info["events"][:8],
+            }
+        )
+
+    # 日付がタイトルに書かれていないイベント関連記事も別枠で残す（空になりにくくする）
+    if undated_events:
+        result.append(
+            {
+                "date": "undated",
+                "label": "開催日未記載・関連記事",
+                "events": undated_events[:6],
+            }
+        )
+    return result
 
 
 def main() -> None:
@@ -274,7 +286,7 @@ def main() -> None:
     print(
         f"Saved {len(top_20)} items "
         f"(news={len(selected_news)}, insta={len(selected_insta)}, sns={len(selected_sns)}) "
-        f"and {len(events_by_day)} event days to docs/feed.json"
+        f"and {len(events_by_day)} event groups to docs/feed.json"
     )
 
 
