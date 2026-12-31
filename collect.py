@@ -43,7 +43,12 @@ AREA_FACILITY_WORDS = (
     "南予",
 )
 
-# イベント欄に入りやすい無関係ノイズ（必要に応じて調整）
+LOCAL_RELEVANCE_WORDS = (
+    "宇和島", "南予", "愛媛", "四国", "松山", "今治", "西予", "鬼北", "松野",
+    "地震", "津波", "警報", "避難", "停電", "断水", "通行止め", "運休",
+)
+
+# イベント欄に入りやすい無関係ノイズ
 EVENT_NOISE_KEYWORDS = (
     "コーヒー",
     "珈琲",
@@ -53,6 +58,12 @@ EVENT_NOISE_KEYWORDS = (
     "営業終了",
     "自己紹介",
     "福袋予約",
+)
+
+# 個人ブログ・SNSのノイズ除外ワード
+SNS_NOISE_WORDS = (
+    "コーヒー", "珈琲", "焙煎", "福袋", "自己紹介",
+    "宇城", "熊本", "松山市", "今治市",
 )
 
 EVENT_POSITIVE_KEYWORDS = (
@@ -74,6 +85,21 @@ NEWS_QUERIES = [
     ("SNS・話題", "(site:threads.com OR site:threads.net) 宇和島 when:4d"),
     ("SNS・話題", "宇和島 (Facebook OR X OR Twitter OR 話題) when:4d"),
     ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:4d"),
+]
+
+# 個人ブログ・SNS向けの追加検索クエリ（GoogleニュースRSS経由）
+SNS_EXTRA_QUERIES = [
+    ("SNS・話題", "宇和島 ブログ 個人 when:4d"),
+    ("SNS・話題", "site:note.com (宇和島 OR 三間 OR 津島 OR 吉田) when:4d"),
+    ("SNS・話題", "site:ameblo.jp (宇和島 OR 南予) when:4d"),
+    ("Instagram", "(宇和島 OR 宇和島城 OR 南楽園) site:instagram.com when:4d"),
+    ("SNS・話題", "(site:threads.com OR site:threads.net) 宇和島 when:4d"),
+    ("SNS・話題", "site:youtube.com (宇和島 OR 闘牛 OR 三間) when:4d"),
+]
+
+# 一般RSS（Yahoo!ニュース1本＋必要に応じて地域ブログ等のRSSを追加）
+SIMPLE_RSS_FEEDS = [
+    ("報道", "Yahoo!ニュース", "https://news.yahoo.co.jp/rss/topics/top-picks.xml"),
 ]
 
 # 市内エリア・主要施設も含めて広くイベントを拾う
@@ -118,6 +144,12 @@ EVENT_SOURCES = [
 HIGH_IMPACT_WORDS = (
     "事故", "事件", "逮捕", "火災", "地震", "津波", "警報", "避難",
     "運休", "通行止め", "倒産", "閉鎖", "撤退", "補助", "判決", "感染",
+)
+
+SNS_VIRAL_PATTERNS = (
+    r"\d+\s*万\s*(?:回|再生|ビュー|いいね|リポスト|シェア)",
+    r"\d+(?:\.\d+)?\s*[kKmM]\s*(?:views|likes|reposts)",
+    r"(?:バズ|トレンド|拡散|急上昇|万バズ|話題沸騰)",
 )
 
 ZEN_TO_HAN = str.maketrans({
@@ -237,6 +269,33 @@ def fetch_rss(query: str) -> list[dict]:
     return items
 
 
+def fetch_simple_rss(url: str, default_source: str) -> list[dict]:
+    """一般的な RSS 2.0 フィードを取得する"""
+    req = urllib.request.Request(
+        url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; UwajimaDigestBot/1.0)"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as res:
+        root = ET.fromstring(res.read())
+
+    items = []
+    for item in root.findall("./channel/item"):
+        title = normalize_text(item.findtext("title") or "")
+        if not title:
+            continue
+        items.append(
+            {
+                "title": title,
+                "description": normalize_text(item.findtext("description") or ""),
+                "link": (item.findtext("link") or "").strip(),
+                "pub_date": (item.findtext("pubDate") or "").strip(),
+                "source": default_source,
+                "source_url": url,
+            }
+        )
+    return items
+
+
 def _detect_heading_month(html_text: str) -> int | None:
     """ページ内の月見出し（例: 2027年1月 / 1月カレンダー）から基準月を推定"""
     m = re.search(
@@ -312,7 +371,6 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
             }
         )
 
-    # 1. リンクテキスト（data-* 属性も加味）
     for m in re.finditer(
         r'<a\b([^>]*)href=["\']([^"\']+)["\']([^>]*)>(.*?)</a>',
         html_text,
@@ -330,7 +388,6 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
         if has_date or is_official_event:
             add_candidate(title, full_url, prefix)
 
-    # 2. tr / td / li / dl / article ブロック（カレンダーのセル単位も取得）
     for m in re.finditer(
         r"<(tr|td|li|dt|dd|article)\b([^>]*)>(.*?)</\1>",
         html_text,
@@ -364,7 +421,6 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
             cand_title = text
         add_candidate(cand_title, full_url, prefix)
 
-    # 3. 見出し（h2/h3/h4）＋直後テキスト
     for m in re.finditer(
         r"<h[2-4]\b([^>]*)>(.*?)</h[2-4]>\s*(?:<(?:p|div|ul|ol|dl|table)\b[^>]*>(.*?)</(?:p|div|ul|ol|dl|table)>)?",
         html_text,
@@ -389,7 +445,6 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
             )
             add_candidate(cand_title, full_url, prefix)
 
-    # 4. data-date / data-day を持つ任意要素
     for m in re.finditer(
         r"<([a-z0-9]+)\b([^>]*\bdata-(?:date|ymd|day|day-date)=[^>]*)>(.*?)</\1>",
         html_text,
@@ -434,6 +489,21 @@ def is_event_noise(row: dict) -> bool:
     return not (has_area or has_event_word)
 
 
+def calc_sns_popularity_bonus(item: dict, category: str) -> int:
+    """SNS枠向けの拡散・閲覧数推定ボーナス"""
+    if category not in ("Instagram", "SNS・話題"):
+        return 0
+    text = f"{item.get('title', '')} {item.get('description', '')}"
+    bonus = 0
+    if any(re.search(pat, text, re.IGNORECASE) for pat in SNS_VIRAL_PATTERNS):
+        bonus += 20
+    elif any(w in text for w in ("話題", "人気", "注目", "ランキング")):
+        bonus += 8
+    if re.search(r"(愛媛新聞|NHK|朝日|読売|毎日|J-CAST|ねとらぼ|オリコン)", item.get("source", "")):
+        bonus += 10
+    return min(bonus, 30)
+
+
 def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> int:
     score = 50
     age_days = max(0.0, (now - pub_dt).total_seconds() / 86400)
@@ -447,6 +517,7 @@ def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> in
         score += 25
     if re.search(r"(愛媛新聞|NHK|朝日|読売|毎日|日経|テレビ愛媛|南海放送|あいテレビ)", item["source"]):
         score += 15
+    score += calc_sns_popularity_bonus(item, category)
     return score
 
 
@@ -461,7 +532,7 @@ def resolve_year(month: int, base_dt: datetime) -> int:
 
 
 def extract_date_spans(text: str, base_dt: datetime) -> list[tuple[datetime, datetime]]:
-    """M月D日〜M月D日 / M月D日〜D日 / M/D-M/D の期間を抽出"""
+    """M月D日〜M月D日 / M月D日〜D日 の期間を抽出"""
     spans: list[tuple[datetime, datetime]] = []
 
     for m in re.finditer(
@@ -514,7 +585,6 @@ def extract_events_from_entry(
 
     matched_keys: set[str] = set()
 
-    # 1. 期間表記の展開
     for start, end in extract_date_spans(combined_raw, base_dt):
         cur = start
         while cur <= end:
@@ -523,7 +593,6 @@ def extract_events_from_entry(
                 matched_keys.add(key)
             cur += timedelta(days=1)
 
-    # 2. 単日表記（M月D日 / M/D）※過去年が明示されている記事を除外
     for date_key, info in target_dates.items():
         y = int(date_key[:4])
         m, d = info["month"], info["day"]
@@ -606,13 +675,11 @@ def collect_events(today_jst: datetime) -> list[dict]:
     seen = set()
     active_seasonal = get_active_seasonal_events(target_dates)
 
-    # 1. 期間が重なるイベントの検索クエリも検索対象に含める
     event_queries = list(BASE_EVENT_QUERIES)
     for ev in active_seasonal:
         q = ev.get("query") or ev["title"]
         event_queries.append(f"{q} when:{EVENT_DAYS_AHEAD + 14}d")
 
-    # 2. GoogleニュースRSS経由
     for q in event_queries:
         try:
             rows = fetch_rss(q)
@@ -626,7 +693,6 @@ def collect_events(today_jst: datetime) -> list[dict]:
                 continue
             extract_events_from_entry(row, target_dates, today_jst, seen)
 
-    # 3. 公式ページHTML経由
     for source_name, page_url in EVENT_SOURCES:
         try:
             rows = fetch_html_events(source_name, page_url)
@@ -638,7 +704,6 @@ def collect_events(today_jst: datetime) -> list[dict]:
         for row in rows:
             extract_events_from_entry(row, target_dates, today_jst, seen)
 
-    # 4. 期間が重なるイベントを該当日に反映（RSSに日付が載らないケースも補完）
     for ev in active_seasonal:
         norm = re.sub(r"\s+", "", ev["title"])
         for key in ev["overlapping_keys"]:
@@ -664,6 +729,57 @@ def collect_events(today_jst: datetime) -> list[dict]:
     ]
 
 
+def ingest_rss_rows(
+    rows: list[dict],
+    category: str,
+    cutoff: datetime,
+    now_utc: datetime,
+    seen_titles: set,
+    news_items: list,
+    insta_items: list,
+    sns_items: list,
+    require_local_relevance: bool = False,
+    filter_sns_noise: bool = False,
+) -> None:
+    for row in rows:
+        if is_excluded(row):
+            continue
+
+        title = row.get("title", "")
+        desc = row.get("description", "")
+        check_text = f"{title} {desc}"
+
+        if require_local_relevance and not any(w in check_text for w in LOCAL_RELEVANCE_WORDS):
+            continue
+
+        if filter_sns_noise and any(w in check_text for w in SNS_NOISE_WORDS):
+            continue
+
+        pub_dt = parse_pub_date(row.get("pub_date", ""))
+        if pub_dt is None or pub_dt < cutoff:
+            continue
+
+        norm_title = re.sub(r"\s+", "", title).lower()
+        if not norm_title or norm_title in seen_titles:
+            continue
+        seen_titles.add(norm_title)
+
+        entry = {
+            "title": title,
+            "url": row.get("link", ""),
+            "source": row.get("source", "Web"),
+            "category": category,
+            "pub_date": pub_dt.isoformat(),
+            "score": calc_score(row, category, pub_dt, now_utc),
+        }
+        if category == "Instagram":
+            insta_items.append(entry)
+        elif category == "SNS・話題":
+            sns_items.append(entry)
+        else:
+            news_items.append(entry)
+
+
 def main() -> None:
     now_utc = datetime.now(timezone.utc)
     now_jst = now_utc.astimezone(JST)
@@ -674,40 +790,45 @@ def main() -> None:
     insta_items = []
     sns_items = []
 
-    for category, query in NEWS_QUERIES:
+    for category, query in NEWS_QUERIES + SNS_EXTRA_QUERIES:
         try:
             rows = fetch_rss(query)
         except Exception as exc:
             print(f"[WARN] query failed ({query}): {exc}")
             continue
 
-        for row in rows:
-            if is_excluded(row):
-                continue
+        ingest_rss_rows(
+            rows=rows,
+            category=category,
+            cutoff=cutoff,
+            now_utc=now_utc,
+            seen_titles=seen_titles,
+            news_items=news_items,
+            insta_items=insta_items,
+            sns_items=sns_items,
+            require_local_relevance=False,
+            filter_sns_noise=(category in ("Instagram", "SNS・話題")),
+        )
 
-            pub_dt = parse_pub_date(row["pub_date"])
-            if pub_dt is None or pub_dt < cutoff:
-                continue
+    for category, source_name, feed_url in SIMPLE_RSS_FEEDS:
+        try:
+            rows = fetch_simple_rss(feed_url, source_name)
+        except Exception as exc:
+            print(f"[WARN] simple rss failed ({feed_url}): {exc}")
+            continue
 
-            norm_title = re.sub(r"\s+", "", row["title"]).lower()
-            if not norm_title or norm_title in seen_titles:
-                continue
-            seen_titles.add(norm_title)
-
-            entry = {
-                "title": row["title"],
-                "url": row["link"],
-                "source": row["source"],
-                "category": category,
-                "pub_date": pub_dt.isoformat(),
-                "score": calc_score(row, category, pub_dt, now_utc),
-            }
-            if category == "Instagram":
-                insta_items.append(entry)
-            elif category == "SNS・話題":
-                sns_items.append(entry)
-            else:
-                news_items.append(entry)
+        ingest_rss_rows(
+            rows=rows,
+            category=category,
+            cutoff=cutoff,
+            now_utc=now_utc,
+            seen_titles=seen_titles,
+            news_items=news_items,
+            insta_items=insta_items,
+            sns_items=sns_items,
+            require_local_relevance=True,
+            filter_sns_noise=(category in ("Instagram", "SNS・話題")),
+        )
 
     news_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
     insta_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
