@@ -7,7 +7,9 @@ import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
-DAYS_LIMIT = 7
+JST = timezone(timedelta(hours=9))
+DAYS_LIMIT = 4
+EVENT_DAYS_AHEAD = 4  # 当日を含めて4日後まで（計5日分）
 
 EXCLUDED_DOMAINS = (
     "city.uwajima.ehime.jp",
@@ -36,6 +38,14 @@ NEWS_QUERIES = [
     ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:4d"),
 ]
 
+EVENT_SOURCES = [
+    ("宇和島市公式カレンダー", "https://www.city.uwajima.ehime.jp/calendar/"),
+    ("宇和島市公式イベント一覧", "https://www.city.uwajima.ehime.jp/soshiki/list7-1.html"),
+    ("宇和島商工会議所", "https://www.uwajima-cci.or.jp/"),
+    ("宇和島NPOセンター", "https://uwajima-npo-center.jp/"),
+    ("HubPLACE(市民活動)", "https://hubplace.jp/"),
+]
+
 HIGH_IMPACT_WORDS = (
     "事故", "事件", "逮捕", "火災", "地震", "津波", "警報", "避難",
     "運休", "通行止め", "倒産", "閉鎖", "撤退", "補助", "判決", "感染",
@@ -54,15 +64,19 @@ def parse_pub_date(pub_date_str: str) -> datetime | None:
         return None
 
 
-def fetch_rss(query: str) -> list[dict]:
-    encoded = urllib.parse.quote(query)
-    url = f"https://news.google.com/rss/search?q={encoded}&hl=ja&gl=JP&ceid=JP:ja"
+def fetch_url(url: str) -> bytes:
     req = urllib.request.Request(
         url,
         headers={"User-Agent": "Mozilla/5.0 (compatible; UwajimaDigestBot/1.0)"},
     )
     with urllib.request.urlopen(req, timeout=20) as res:
-        xml_data = res.read()
+        return res.read()
+
+
+def fetch_rss(query: str) -> list[dict]:
+    encoded = urllib.parse.quote(query)
+    url = f"https://news.google.com/rss/search?q={encoded}&hl=ja&gl=JP&ceid=JP:ja"
+    xml_data = fetch_url(url)
 
     root = ET.fromstring(xml_data)
     items = []
@@ -110,9 +124,88 @@ def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> in
     return score
 
 
+def extract_events_from_text(text: str, target_dates: dict[str, dict], source_name: str, source_url: str, seen: set) -> None:
+    """テキスト中から対象日（M月D日 / M/D）を含む行を抽出して日別に振り分ける"""
+    clean = re.sub(r"<[^>]+>", "\n", text)
+    clean = re.sub(r"&nbsp;", " ", clean)
+    lines = [re.sub(r"\s+", " ", line).strip() for line in clean.splitlines()]
+
+    for line in lines:
+        if len(line) < 6 or len(line) > 140:
+            continue
+        for date_key, info in target_dates.items():
+            m, d = info["month"], info["day"]
+            pattern = rf"(?<!\d)(?:0?{m}\s*月\s*0?{d}\s*日|0?{m}/0?{d})(?!\d)"
+            if re.search(pattern, line):
+                norm = re.sub(r"\s+", "", line)
+                dedup_key = f"{date_key}:{norm}"
+                if dedup_key in seen:
+                    continue
+                seen.add(dedup_key)
+                info["events"].append(
+                    {
+                        "title": line,
+                        "url": source_url,
+                        "source": source_name,
+                    }
+                )
+
+
+def collect_events(today_jst: datetime) -> list[dict]:
+    weekdays = ["月", "火", "水", "木", "金", "土", "日"]
+    target_dates: dict[str, dict] = {}
+    for offset in range(EVENT_DAYS_AHEAD + 1):
+        dt = today_jst + timedelta(days=offset)
+        key = dt.strftime("%Y-%m-%d")
+        target_dates[key] = {
+            "date": key,
+            "label": f"{dt.month}月{dt.day}日({weekdays[dt.weekday()]})" + ("・今日" if offset == 0 else ""),
+            "month": dt.month,
+            "day": dt.day,
+            "events": [],
+        }
+
+    seen = set()
+
+    # 1. 市役所・商工会議所・NPO・市民活動サイト
+    for src_name, src_url in EVENT_SOURCES:
+        try:
+            html = fetch_url(src_url).decode("utf-8", errors="ignore")
+            extract_events_from_text(html, target_dates, src_name, src_url, seen)
+        except Exception as exc:
+            print(f"[WARN] event source failed ({src_url}): {exc}")
+
+    # 2. ニュースRSSからもイベント言及を補完（市役所ドメイン除外なし）
+    event_queries = [
+        "宇和島 イベント 開催",
+        "宇和島 まつり OR 展示 OR 体験",
+        "宇和島 (商工会議所 OR NPO OR 市民活動) (イベント OR セミナー OR 講座 OR 開催)",
+    ]
+    for q in event_queries:
+        try:
+            rows = fetch_rss(q)
+            for row in rows:
+                extract_events_from_text(row["title"], target_dates, row["source"], row["link"], seen)
+        except Exception as exc:
+            print(f"[WARN] event rss failed ({q}): {exc}")
+
+    result = []
+    for key in sorted(target_dates.keys()):
+        info = target_dates[key]
+        result.append(
+            {
+                "date": info["date"],
+                "label": info["label"],
+                "events": info["events"][:8],
+            }
+        )
+    return result
+
+
 def main() -> None:
-    now = datetime.now(timezone.utc)
-    cutoff = now - timedelta(days=DAYS_LIMIT)
+    now_utc = datetime.now(timezone.utc)
+    now_jst = now_utc.astimezone(JST)
+    cutoff = now_utc - timedelta(days=DAYS_LIMIT)
 
     seen_titles = set()
     news_items = []
@@ -145,7 +238,7 @@ def main() -> None:
                 "source": row["source"],
                 "category": category,
                 "pub_date": pub_dt.isoformat(),
-                "score": calc_score(row, category, pub_dt, now),
+                "score": calc_score(row, category, pub_dt, now_utc),
             }
             if category == "Instagram":
                 insta_items.append(entry)
@@ -158,18 +251,20 @@ def main() -> None:
     insta_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
     sns_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
 
-    # Instagram枠を最大4件、その他SNS枠を最大4件確保し、残りを報道・産業・交通で埋める
     selected_insta = insta_items[:4]
     selected_sns = sns_items[:4]
     selected_news = news_items[: (20 - len(selected_insta) - len(selected_sns))]
     top_20 = selected_news + selected_insta + selected_sns
     top_20.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
 
+    events_by_day = collect_events(now_jst)
+
     payload = {
-        "updated_at": now.isoformat(),
+        "updated_at": now_utc.isoformat(),
         "range_days": DAYS_LIMIT,
         "count": len(top_20),
         "items": top_20,
+        "events_by_day": events_by_day,
     }
 
     os.makedirs("docs", exist_ok=True)
@@ -179,7 +274,7 @@ def main() -> None:
     print(
         f"Saved {len(top_20)} items "
         f"(news={len(selected_news)}, insta={len(selected_insta)}, sns={len(selected_sns)}) "
-        f"to docs/feed.json"
+        f"and {len(events_by_day)} event days to docs/feed.json"
     )
 
 
