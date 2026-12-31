@@ -137,6 +137,32 @@ def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def clean_event_title(title: str, source_name: str = "") -> str:
+    """日付接頭辞や定型文言を取り除き、イベント名として整形する"""
+    t = normalize_text(title)
+    # 先頭の年・月日・曜日・区切り記号を除去
+    t = re.sub(
+        r"^(?:20\d{2}[/-]\d{1,2}[/-]\d{1,2}|20\d{2}\s*年\s*)?"
+        r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})"
+        r"(?:\s*[（(][月火水木金土日][）)])?"
+        r"(?:\s*[~〜-]\s*(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2}|\d{1,2}\s*日)?)?"
+        r"[\s:：・｜|／-]*",
+        "",
+        t,
+    )
+    # 末尾の定型UI文言を除去
+    t = re.sub(
+        r"\s*(?:詳細を見る|詳しくはこちら|カレンダーへ|一覧へ|外部サイト|別ウィンドウで開きます|PDF.*)$",
+        "",
+        t,
+        flags=re.IGNORECASE,
+    )
+    if source_name == "宇和島市役所":
+        t = re.sub(r"^(?:宇和島市(?:役所)?\s*(?:イベントカレンダー|カレンダー)?\s*[:：・｜|／-]?\s*)", "", t)
+    t = re.sub(r"\s+", " ", t).strip(" ・｜|／-:")
+    return t
+
+
 def parse_pub_date(pub_date_str: str) -> datetime | None:
     if not pub_date_str:
         return None
@@ -193,12 +219,10 @@ def _detect_heading_month(html_text: str) -> int | None:
 
 def _extract_data_date_text(tag_attrs: str, default_month: int | None) -> str:
     """data-* 属性から日付表記を組み立てる"""
-    # 例: data-date="2027-01-02" または data-ymd="20270102"
     m_ymd = re.search(r'data-(?:date|ymd|day-date)=["\']?(20\d{2})[-/]?(\d{2})[-/]?(\d{2})["\']?', tag_attrs, re.I)
     if m_ymd:
         return f"{int(m_ymd.group(2))}月{int(m_ymd.group(3))}日 "
 
-    # 例: data-month="1" data-day="2"
     m_m = re.search(r'data-month=["\']?(\d{1,2})["\']?', tag_attrs, re.I)
     m_d = re.search(r'data-day=["\']?(\d{1,2})["\']?', tag_attrs, re.I)
     if m_d:
@@ -229,18 +253,20 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
     results: list[dict] = []
     seen_local: set[str] = set()
 
-    def add_candidate(title: str, link: str, extra_prefix: str = "") -> None:
-        merged = normalize_text(f"{extra_prefix}{title}")
-        if len(merged) < 4 or len(merged) > 220:
+    def add_candidate(raw_title: str, link: str, date_prefix: str = "") -> None:
+        cleaned = clean_event_title(raw_title, source_name)
+        if len(cleaned) < 2 or len(cleaned) > 120:
             return
-        key = f"{merged}|{link}"
+        # 日付検索用のテキストには prefix を保持し、表示用 title はイベント名にする
+        search_text = normalize_text(f"{date_prefix} {raw_title}")
+        key = f"{cleaned}|{link}"
         if key in seen_local:
             return
         seen_local.add(key)
         results.append(
             {
-                "title": merged,
-                "description": "",
+                "title": cleaned,
+                "description": search_text,
                 "link": link,
                 "source": source_name,
                 "from_official": True,
@@ -275,24 +301,30 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
         text = normalize_text(inner)
         prefix = _extract_data_date_text(attrs, default_month)
 
-        # td の場合、先頭が「2」や「2日」など単日数字なら月見出しと紐づける
         if tag_name == "td" and default_month and not prefix:
             day_m = re.match(r"^(\d{1,2})\s*日?\s+(.+)$", text)
             if day_m:
                 day_num = int(day_m.group(1))
                 if 1 <= day_num <= 31:
-                    prefix = f"{default_month}月{day_num}日 "
+                    prefix = f"{default_month}月{day_num}日"
                     text = day_m.group(2)
 
-        merged = normalize_text(prefix + text)
-        if len(merged) < 6 or len(merged) > 260:
+        merged = normalize_text(f"{prefix} {text}")
+        if len(merged) < 4 or len(merged) > 260:
             continue
         if not re.search(r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})", merged):
             continue
 
         link_m = re.search(r'href=["\']([^"\']+)["\']', inner, re.IGNORECASE)
         full_url = urllib.parse.urljoin(page_url, link_m.group(1).strip()) if link_m else page_url
-        add_candidate(text, full_url, prefix)
+        # リンクがあればリンク文言を優先してイベント名にする
+        if link_m:
+            anchor_m = re.search(r"<a\b[^>]*>(.*?)</a>", inner, re.DOTALL | re.IGNORECASE)
+            anchor_txt = normalize_text(anchor_m.group(1)) if anchor_m else ""
+            cand_title = anchor_txt if len(clean_event_title(anchor_txt, source_name)) >= 2 else text
+        else:
+            cand_title = text
+        add_candidate(cand_title, full_url, prefix)
 
     # 3. 見出し（h2/h3/h4）＋直後テキスト
     for m in re.finditer(
@@ -304,17 +336,18 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
         heading_txt = normalize_text(m.group(2))
         after_txt = normalize_text(m.group(3) or "")
         prefix = _extract_data_date_text(attrs, default_month)
-        combined_h = normalize_text(f"{prefix}{heading_txt} {after_txt[:140]}")
-        if len(combined_h) < 6:
+        combined_h = normalize_text(f"{prefix} {heading_txt} {after_txt[:140]}")
+        if len(combined_h) < 4:
             continue
         if re.search(r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})", combined_h) or (
             source_name == "宇和島市役所" and any(w in combined_h for w in AREA_FACILITY_WORDS + EVENT_POSITIVE_KEYWORDS)
         ):
             link_m = re.search(r'href=["\']([^"\']+)["\']', m.group(0), re.IGNORECASE)
             full_url = urllib.parse.urljoin(page_url, link_m.group(1).strip()) if link_m else page_url
-            add_candidate(f"{heading_txt} {after_txt[:80]}", full_url, prefix)
+            cand_title = heading_txt if len(clean_event_title(heading_txt, source_name)) >= 2 else f"{heading_txt} {after_txt[:60]}"
+            add_candidate(cand_title, full_url, prefix)
 
-    # 4. data-date / data-day を持つ任意要素（div / span / button / section 等）
+    # 4. data-date / data-day を持つ任意要素
     for m in re.finditer(
         r"<([a-z0-9]+)\b([^>]*\bdata-(?:date|ymd|day|day-date)=[^>]*)>(.*?)</\1>",
         html_text,
@@ -326,7 +359,7 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
         if prefix and body:
             link_m = re.search(r'href=["\']([^"\']+)["\']', inner, re.IGNORECASE)
             full_url = urllib.parse.urljoin(page_url, link_m.group(1).strip()) if link_m else page_url
-            add_candidate(body[:160], full_url, prefix)
+            add_candidate(body[:120], full_url, prefix)
 
     return results[:160]
 
@@ -430,8 +463,8 @@ def extract_events_from_entry(
     if is_event_noise(row):
         return False
 
-    title = row["title"]
-    combined = f"{title} {row.get('description', '')}".strip()
+    title = clean_event_title(row["title"], row.get("source", "")) or row["title"]
+    combined = f"{row['title']} {row.get('description', '')}".strip()
     matched_keys: set[str] = set()
 
     # 1. 期間表記の展開
