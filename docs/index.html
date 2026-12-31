@@ -9,7 +9,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="宇和島20件" />
   <style>
-    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; }
+    :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ev: #22c55e; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; background: var(--bg); color: var(--text); }
     header { position: sticky; top: 0; z-index: 10; background: rgba(15,23,42,.95); backdrop-filter: blur(8px); padding: 12px 16px; border-bottom: 1px solid #334155; }
@@ -20,13 +20,21 @@
     .tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
     .sns-bar { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; }
     .sns-bar a { font-size: 11px; padding: 5px 9px; border-radius: 8px; background: #334155; color: #f8fafc; text-decoration: none; white-space: nowrap; }
-    main { padding: 10px 12px 32px; display: flex; flex-direction: column; gap: 8px; }
+    main { padding: 10px 12px 16px; display: flex; flex-direction: column; gap: 8px; }
     a.row { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; background: var(--card); padding: 12px; border-radius: 10px; border: 1px solid #334155; }
     a.row.read { opacity: 0.5; }
     .score { min-width: 36px; text-align: center; font-size: 12px; font-weight: 700; background: #0f172a; color: var(--accent); padding: 4px 6px; border-radius: 6px; }
     .body { flex: 1; min-width: 0; }
     .title { font-size: 14px; line-height: 1.4; font-weight: 600; }
     .sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    section.events-wrap { padding: 8px 12px 40px; border-top: 1px solid #334155; margin-top: 6px; }
+    section.events-wrap h2 { font-size: 15px; margin: 8px 0 10px; color: var(--ev); }
+    .day-card { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+    .day-title { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
+    .ev-item { display: block; text-decoration: none; color: inherit; padding: 6px 0; border-top: 1px solid #293548; font-size: 13px; line-height: 1.4; }
+    .ev-item:first-of-type { border-top: none; }
+    .ev-src { font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .ev-empty { font-size: 12px; color: var(--muted); }
   </style>
 </head>
 <body>
@@ -44,6 +52,10 @@
     </div>
   </header>
   <main id="list"></main>
+  <section class="events-wrap">
+    <h2>宇和島市内イベント（今日〜4日後・市役所含む）</h2>
+    <div id="events"></div>
+  </section>
   <script>
     const READ_KEY = "uwajima_read_v1";
     const readSet = new Set(JSON.parse(localStorage.getItem(READ_KEY) || "[]"));
@@ -90,6 +102,34 @@
       });
     }
 
+    function renderEvents(days) {
+      const wrap = document.getElementById("events");
+      wrap.innerHTML = "";
+      if (!days || !days.length) {
+        wrap.innerHTML = '<div class="ev-empty">イベントデータがありません（Actionsを再実行してください）</div>';
+        return;
+      }
+      days.forEach(day => {
+        const card = document.createElement("div");
+        card.className = "day-card";
+        let html = `<div class="day-title">${escapeHtml(day.label)}</div>`;
+        if (!day.events || !day.events.length) {
+          html += `<div class="ev-empty">該当する自動取得イベントはありません</div>`;
+        } else {
+          day.events.forEach(ev => {
+            html += `
+              <a class="ev-item" href="${escapeHtml(ev.url)}" target="_blank" rel="noopener noreferrer">
+                <div>${escapeHtml(ev.title)}</div>
+                <div class="ev-src">${escapeHtml(ev.source)}</div>
+              </a>
+            `;
+          });
+        }
+        card.innerHTML = html;
+        wrap.appendChild(card);
+      });
+    }
+
     function escapeHtml(s) {
       return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
     }
@@ -101,6 +141,7 @@
         document.getElementById("meta").textContent = `更新: ${new Date(data.updated_at).toLocaleString("ja-JP")} / ${allItems.length}件`;
         renderTabs(allItems);
         renderList();
+        renderEvents(data.events_by_day || []);
       })
       .catch(() => {
         document.getElementById("meta").textContent = "feed.json の読み込みに失敗（Actionsを1回実行してください）";
