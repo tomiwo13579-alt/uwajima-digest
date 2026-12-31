@@ -62,6 +62,15 @@ EVENT_POSITIVE_KEYWORDS = (
     "開催", "催し", "つどい", "見学会", "ウォーク", "教室",
 )
 
+NOTICE_ONLY_PATTERNS = (
+    r"休館日",
+    r"年末年始休館",
+    r"開館時間",
+    r"受付は\d+時",
+    r"\d+時\s*[~〜-]\s*\d+時",
+    r"令和\d+年",
+)
+
 NEWS_QUERIES = [
     ("報道", "宇和島 ニュース when:4d"),
     ("報道", "宇和島 事件 事故 裁判 when:4d"),
@@ -137,25 +146,40 @@ def normalize_text(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def is_notice_only(text: str) -> bool:
+    """イベント名ではなく開館時間・休館日などの案内文を除外する"""
+    if any(w in text for w in EVENT_POSITIVE_KEYWORDS):
+        return False
+    return any(re.search(pat, text) for pat in NOTICE_ONLY_PATTERNS)
+
+
 def clean_event_title(title: str, source_name: str = "") -> str:
     """日付接頭辞や定型文言を取り除き、イベント名として整形する"""
     t = normalize_text(title)
-    # 先頭の年・月日・曜日・区切り記号を除去
     t = re.sub(
-        r"^(?:20\d{2}[/-]\d{1,2}[/-]\d{1,2}|20\d{2}\s*年\s*)?"
-        r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})"
-        r"(?:\s*[（(][月火水木金土日][）)])?"
-        r"(?:\s*[~〜-]\s*(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2}|\d{1,2}\s*日)?)?"
-        r"[\s:：・｜|／-]*",
-        "",
+        r"令和\d+年\d{1,2}月\d{1,2}日(?:\s*[（(][^）)]+[）)])?"
+        r"(?:\s*[~〜-]\s*令和\d+年\d{1,2}月\d{1,2}日(?:\s*[（(][^）)]+[）)])?)?",
+        " ",
         t,
     )
-    # 末尾の定型UI文言を除去
     t = re.sub(
-        r"\s*(?:詳細を見る|詳しくはこちら|カレンダーへ|一覧へ|外部サイト|別ウィンドウで開きます|PDF.*)$",
-        "",
+        r"(?:20\d{2}[/-])?\d{1,2}[/-]\d{1,2}(?:\s*[~〜-]\s*(?:\d{1,2}[/-])?\d{1,2})?",
+        " ",
         t,
-        flags=re.IGNORECASE,
+    )
+    t = re.sub(
+        r"(?:20\d{2}\s*年\s*)?\d{1,2}\s*月\s*\d{1,2}\s*日"
+        r"(?:\s*[~〜-]\s*(?:\d{1,2}\s*月\s*)?\d{1,2}\s*日?)?",
+        " ",
+        t,
+    )
+    t = re.sub(r"\d{1,2}時(?:\d{1,2}分)?\s*[~〜-]\s*\d{1,2}時(?:\d{1,2}分)?", " ", t)
+    t = re.sub(r"(?:休館日|年末年始休館|受付は[^）)]*)[：:：]?\s*[^。]*", " ", t)
+    t = re.sub(r"[（(][月火水木金土日祝][）)]", " ", t)
+    t = re.sub(
+        r"(?:宇和島市(?:役所)?|イベントカレンダー|カレンダー|詳細を見る|詳しくはこちら|一覧|PDF)",
+        " ",
+        t,
     )
     if source_name == "宇和島市役所":
         t = re.sub(r"^(?:宇和島市(?:役所)?\s*(?:イベントカレンダー|カレンダー)?\s*[:：・｜|／-]?\s*)", "", t)
@@ -210,7 +234,10 @@ def fetch_rss(query: str) -> list[dict]:
 
 def _detect_heading_month(html_text: str) -> int | None:
     """ページ内の月見出し（例: 2027年1月 / 1月カレンダー）から基準月を推定"""
-    m = re.search(r"(?:20\d{2}\s*年\s*)?(\d{1,2})\s*月(?:\s*カレンダー|\s*予定|\s*イベント)?", normalize_text(html_text[:4000]))
+    m = re.search(
+        r"(?:20\d{2}\s*年\s*)?(\d{1,2})\s*月(?:\s*カレンダー|\s*予定|\s*イベント)?",
+        normalize_text(html_text[:4000]),
+    )
     if not m:
         return None
     month = int(m.group(1))
@@ -219,7 +246,11 @@ def _detect_heading_month(html_text: str) -> int | None:
 
 def _extract_data_date_text(tag_attrs: str, default_month: int | None) -> str:
     """data-* 属性から日付表記を組み立てる"""
-    m_ymd = re.search(r'data-(?:date|ymd|day-date)=["\']?(20\d{2})[-/]?(\d{2})[-/]?(\d{2})["\']?', tag_attrs, re.I)
+    m_ymd = re.search(
+        r'data-(?:date|ymd|day-date)=["\']?(20\d{2})[-/]?(\d{2})[-/]?(\d{2})["\']?',
+        tag_attrs,
+        re.I,
+    )
     if m_ymd:
         return f"{int(m_ymd.group(2))}月{int(m_ymd.group(3))}日 "
 
@@ -254,10 +285,13 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
     seen_local: set[str] = set()
 
     def add_candidate(raw_title: str, link: str, date_prefix: str = "") -> None:
+        if is_notice_only(raw_title):
+            return
         cleaned = clean_event_title(raw_title, source_name)
         if len(cleaned) < 2 or len(cleaned) > 120:
             return
-        # 日付検索用のテキストには prefix を保持し、表示用 title はイベント名にする
+        if is_notice_only(cleaned):
+            return
         search_text = normalize_text(f"{date_prefix} {raw_title}")
         key = f"{cleaned}|{link}"
         if key in seen_local:
@@ -317,7 +351,6 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
 
         link_m = re.search(r'href=["\']([^"\']+)["\']', inner, re.IGNORECASE)
         full_url = urllib.parse.urljoin(page_url, link_m.group(1).strip()) if link_m else page_url
-        # リンクがあればリンク文言を優先してイベント名にする
         if link_m:
             anchor_m = re.search(r"<a\b[^>]*>(.*?)</a>", inner, re.DOTALL | re.IGNORECASE)
             anchor_txt = normalize_text(anchor_m.group(1)) if anchor_m else ""
@@ -344,7 +377,11 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
         ):
             link_m = re.search(r'href=["\']([^"\']+)["\']', m.group(0), re.IGNORECASE)
             full_url = urllib.parse.urljoin(page_url, link_m.group(1).strip()) if link_m else page_url
-            cand_title = heading_txt if len(clean_event_title(heading_txt, source_name)) >= 2 else f"{heading_txt} {after_txt[:60]}"
+            cand_title = (
+                heading_txt
+                if len(clean_event_title(heading_txt, source_name)) >= 2
+                else f"{heading_txt} {after_txt[:60]}"
+            )
             add_candidate(cand_title, full_url, prefix)
 
     # 4. data-date / data-day を持つ任意要素
@@ -412,287 +449,3 @@ def resolve_year(month: int, base_dt: datetime) -> int:
     """年末年始またぎを考慮して対象年を推定"""
     year = base_dt.year
     if base_dt.month == 12 and month == 1:
-        year += 1
-    elif base_dt.month == 1 and month == 12:
-        year -= 1
-    return year
-
-
-def extract_date_spans(text: str, base_dt: datetime) -> list[tuple[datetime, datetime]]:
-    """M月D日〜M月D日 / M月D日〜D日 / M/D-M/D の期間を抽出"""
-    spans: list[tuple[datetime, datetime]] = []
-
-    for m in re.finditer(
-        r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[~〜-]\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日(?!\d)",
-        text,
-    ):
-        m1, d1, m2, d2 = map(int, m.groups())
-        try:
-            start = datetime(resolve_year(m1, base_dt), m1, d1, tzinfo=JST)
-            end = datetime(resolve_year(m2, base_dt), m2, d2, tzinfo=JST)
-            if end < start:
-                end = end.replace(year=end.year + 1)
-            spans.append((start, end))
-        except ValueError:
-            continue
-
-    for m in re.finditer(
-        r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[~〜-]\s*(\d{1,2})\s*日(?!\d)",
-        text,
-    ):
-        m1, d1, d2 = map(int, m.groups())
-        try:
-            start = datetime(resolve_year(m1, base_dt), m1, d1, tzinfo=JST)
-            end = datetime(start.year, m1, d2, tzinfo=JST)
-            if end < start:
-                end = end.replace(month=end.month + 1)
-            spans.append((start, end))
-        except ValueError:
-            continue
-
-    return spans
-
-
-def extract_events_from_entry(
-    row: dict,
-    target_dates: dict[str, dict],
-    base_dt: datetime,
-    seen: set,
-) -> bool:
-    """検索期間（target_dates）に一致する日付があるイベントのみ格納する"""
-    if is_event_noise(row):
-        return False
-
-    title = clean_event_title(row["title"], row.get("source", "")) or row["title"]
-    combined = f"{row['title']} {row.get('description', '')}".strip()
-    matched_keys: set[str] = set()
-
-    # 1. 期間表記の展開
-    for start, end in extract_date_spans(combined, base_dt):
-        cur = start
-        while cur <= end:
-            key = cur.strftime("%Y-%m-%d")
-            if key in target_dates:
-                matched_keys.add(key)
-            cur += timedelta(days=1)
-
-    # 2. 単日表記（M月D日 / M/D）※過去年が明示されている記事を除外
-    for date_key, info in target_dates.items():
-        y = int(date_key[:4])
-        m, d = info["month"], info["day"]
-
-        explicit_year_pattern = rf"(20\d{{2}})\s*年\s*0?{m}\s*月\s*0?{d}\s*日"
-        year_matches = re.findall(explicit_year_pattern, combined)
-        if year_matches and all(int(ym) != y for ym in year_matches):
-            continue
-
-        pattern = rf"(?<!\d)(?:0?{m}\s*月\s*0?{d}\s*日|0?{m}/0?{d})(?!\d)"
-        if re.search(pattern, combined):
-            matched_keys.add(date_key)
-
-    added = False
-    for date_key in sorted(matched_keys):
-        if is_misdated_hatachi(title, date_key):
-            continue
-
-        norm = re.sub(r"\s+", "", title)
-        dedup_key = f"{date_key}:{norm}"
-        if dedup_key in seen:
-            continue
-        seen.add(dedup_key)
-        target_dates[date_key]["events"].append(
-            {
-                "title": title,
-                "url": row["link"],
-                "source": row["source"],
-            }
-        )
-        added = True
-
-    return added
-
-
-def get_active_seasonal_events(target_dates: dict[str, dict]) -> list[dict]:
-    """開催期間が検索対象期間（当日〜4日後）に1日でも重なるイベントを返す"""
-    active: list[dict] = []
-    target_keys = set(target_dates.keys())
-
-    for ev in SEASONAL_EVENTS:
-        try:
-            start_dt = datetime.strptime(ev["start"], "%Y-%m-%d").replace(tzinfo=JST)
-            end_dt = datetime.strptime(ev["end"], "%Y-%m-%d").replace(tzinfo=JST)
-        except Exception as exc:
-            print(f"[WARN] invalid seasonal event date ({ev.get('title')}): {exc}")
-            continue
-
-        if end_dt < start_dt:
-            continue
-
-        overlapping_keys: list[str] = []
-        cur = start_dt
-        while cur <= end_dt:
-            key = cur.strftime("%Y-%m-%d")
-            if key in target_keys:
-                overlapping_keys.append(key)
-            cur += timedelta(days=1)
-
-        if overlapping_keys:
-            active.append({**ev, "overlapping_keys": overlapping_keys})
-
-    return active
-
-
-def collect_events(today_jst: datetime) -> list[dict]:
-    weekdays = ["月", "火", "水", "木", "金", "土", "日"]
-    target_dates: dict[str, dict] = {}
-    for offset in range(EVENT_DAYS_AHEAD + 1):
-        dt = today_jst + timedelta(days=offset)
-        key = dt.strftime("%Y-%m-%d")
-        target_dates[key] = {
-            "date": key,
-            "label": f"{dt.month}月{dt.day}日({weekdays[dt.weekday()]})" + ("・今日" if offset == 0 else ""),
-            "month": dt.month,
-            "day": dt.day,
-            "events": [],
-        }
-
-    seen = set()
-    active_seasonal = get_active_seasonal_events(target_dates)
-
-    # 1. 期間が重なるイベントの検索クエリも検索対象に含める
-    event_queries = list(BASE_EVENT_QUERIES)
-    for ev in active_seasonal:
-        q = ev.get("query") or ev["title"]
-        event_queries.append(f"{q} when:{EVENT_DAYS_AHEAD + 14}d")
-
-    # 2. GoogleニュースRSS経由
-    for q in event_queries:
-        try:
-            rows = fetch_rss(q)
-            print(f"[INFO] event rss ({q}): {len(rows)} rows")
-        except Exception as exc:
-            print(f"[WARN] event rss failed ({q}): {exc}")
-            continue
-
-        for row in rows:
-            if not row["title"]:
-                continue
-            extract_events_from_entry(row, target_dates, today_jst, seen)
-
-    # 3. 公式ページHTML経由
-    for source_name, page_url in EVENT_SOURCES:
-        try:
-            rows = fetch_html_events(source_name, page_url)
-            print(f"[INFO] event html ({source_name} - {page_url}): {len(rows)} rows")
-        except Exception as exc:
-            print(f"[WARN] event html failed ({page_url}): {exc}")
-            continue
-
-        for row in rows:
-            extract_events_from_entry(row, target_dates, today_jst, seen)
-
-    # 4. 期間が重なるイベントを該当日に反映（RSSに日付が載らないケースも補完）
-    for ev in active_seasonal:
-        norm = re.sub(r"\s+", "", ev["title"])
-        for key in ev["overlapping_keys"]:
-            dedup_key = f"{key}:{norm}"
-            if dedup_key in seen:
-                continue
-            seen.add(dedup_key)
-            target_dates[key]["events"].append(
-                {
-                    "title": ev["title"],
-                    "url": ev["url"],
-                    "source": ev["source"],
-                }
-            )
-
-    return [
-        {
-            "date": target_dates[key]["date"],
-            "label": target_dates[key]["label"],
-            "events": target_dates[key]["events"][:20],
-        }
-        for key in sorted(target_dates.keys())
-    ]
-
-
-def main() -> None:
-    now_utc = datetime.now(timezone.utc)
-    now_jst = now_utc.astimezone(JST)
-    cutoff = now_utc - timedelta(days=DAYS_LIMIT)
-
-    seen_titles = set()
-    news_items = []
-    insta_items = []
-    sns_items = []
-
-    for category, query in NEWS_QUERIES:
-        try:
-            rows = fetch_rss(query)
-        except Exception as exc:
-            print(f"[WARN] query failed ({query}): {exc}")
-            continue
-
-        for row in rows:
-            if is_excluded(row):
-                continue
-
-            pub_dt = parse_pub_date(row["pub_date"])
-            if pub_dt is None or pub_dt < cutoff:
-                continue
-
-            norm_title = re.sub(r"\s+", "", row["title"]).lower()
-            if not norm_title or norm_title in seen_titles:
-                continue
-            seen_titles.add(norm_title)
-
-            entry = {
-                "title": row["title"],
-                "url": row["link"],
-                "source": row["source"],
-                "category": category,
-                "pub_date": pub_dt.isoformat(),
-                "score": calc_score(row, category, pub_dt, now_utc),
-            }
-            if category == "Instagram":
-                insta_items.append(entry)
-            elif category == "SNS・話題":
-                sns_items.append(entry)
-            else:
-                news_items.append(entry)
-
-    news_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
-    insta_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
-    sns_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
-
-    selected_insta = insta_items[:4]
-    selected_sns = sns_items[:4]
-    selected_news = news_items[: (20 - len(selected_insta) - len(selected_sns))]
-    top_20 = selected_news + selected_insta + selected_sns
-    top_20.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
-
-    events_by_day = collect_events(now_jst)
-
-    payload = {
-        "updated_at": now_utc.isoformat(),
-        "range_days": DAYS_LIMIT,
-        "count": len(top_20),
-        "items": top_20,
-        "events_by_day": events_by_day,
-    }
-
-    os.makedirs("docs", exist_ok=True)
-    with open("docs/feed.json", "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-
-    total_events = sum(len(d["events"]) for d in events_by_day)
-    print(
-        f"Saved {len(top_20)} items "
-        f"(news={len(selected_news)}, insta={len(selected_insta)}, sns={len(selected_sns)}) "
-        f"and {len(events_by_day)} event days ({total_events} events) to docs/feed.json"
-    )
-
-
-if __name__ == "__main__":
-    main()
