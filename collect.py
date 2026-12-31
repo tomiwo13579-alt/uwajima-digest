@@ -41,6 +41,9 @@ NEWS_QUERIES = [
 EVENT_SOURCES = [
     ("宇和島市公式カレンダー", "https://www.city.uwajima.ehime.jp/calendar/"),
     ("宇和島市公式イベント一覧", "https://www.city.uwajima.ehime.jp/soshiki/list7-1.html"),
+    ("宇和島商工会議所", "https://www.uwajima-cci.or.jp/"),
+    ("宇和島NPOセンター", "https://uwajima-npo-center.jp/"),
+    ("HubPLACE(市民活動)", "https://hubplace.jp/"),
 ]
 
 HIGH_IMPACT_WORDS = (
@@ -121,8 +124,13 @@ def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> in
     return score
 
 
-def extract_events_from_text(text: str, target_dates: dict[str, dict], source_name: str, source_url: str, seen: set) -> None:
-    """テキスト中から対象日（M月D日 / M/D）を含む行を抽出して日別に振り分ける"""
+def extract_events_from_text(
+    text: str,
+    target_dates: dict[str, dict],
+    source_name: str,
+    source_url: str,
+    seen: set,
+) -> None:
     clean = re.sub(r"<[^>]+>", "\n", text)
     clean = re.sub(r"&nbsp;", " ", clean)
     lines = [re.sub(r"\s+", " ", line).strip() for line in clean.splitlines()]
@@ -132,7 +140,6 @@ def extract_events_from_text(text: str, target_dates: dict[str, dict], source_na
             continue
         for date_key, info in target_dates.items():
             m, d = info["month"], info["day"]
-            # 例: 12月31日 / 1月2日 / 1/2
             pattern = rf"(?<!\d)(?:0?{m}\s*月\s*0?{d}\s*日|0?{m}/0?{d})(?!\d)"
             if re.search(pattern, line):
                 norm = re.sub(r"\s+", "", line)
@@ -165,7 +172,6 @@ def collect_events(today_jst: datetime) -> list[dict]:
 
     seen = set()
 
-    # 1. 市役所公式サイト（イベント一覧・カレンダー）
     for src_name, src_url in EVENT_SOURCES:
         try:
             html = fetch_url(src_url).decode("utf-8", errors="ignore")
@@ -173,10 +179,10 @@ def collect_events(today_jst: datetime) -> list[dict]:
         except Exception as exc:
             print(f"[WARN] event source failed ({src_url}): {exc}")
 
-    # 2. ニュースRSSからもイベント言及を補完（市役所ドメイン除外なし）
     event_queries = [
         "宇和島 イベント 開催",
         "宇和島 まつり OR 展示 OR 体験",
+        "宇和島 (商工会議所 OR NPO OR 市民活動) (イベント OR セミナー OR 講座 OR 開催)",
     ]
     for q in event_queries:
         try:
@@ -186,18 +192,14 @@ def collect_events(today_jst: datetime) -> list[dict]:
         except Exception as exc:
             print(f"[WARN] event rss failed ({q}): {exc}")
 
-    # 出力用に整形（各日最大8件）
-    result = []
-    for key in sorted(target_dates.keys()):
-        info = target_dates[key]
-        result.append(
-            {
-                "date": info["date"],
-                "label": info["label"],
-                "events": info["events"][:8],
-            }
-        )
-    return result
+    return [
+        {
+            "date": target_dates[key]["date"],
+            "label": target_dates[key]["label"],
+            "events": target_dates[key]["events"][:8],
+        }
+        for key in sorted(target_dates.keys())
+    ]
 
 
 def main() -> None:
