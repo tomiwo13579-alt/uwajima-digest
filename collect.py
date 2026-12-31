@@ -87,10 +87,10 @@ NEWS_QUERIES = [
     ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:4d"),
 ]
 
-# 個人ブログ・SNS向けの追加検索クエリ（GoogleニュースRSS経由）
+# 個人ブログ・SNS向けの追加検索クエリ（GoogleニュースRSS経由・町名まで寄せて誤爆を抑制）
 SNS_EXTRA_QUERIES = [
     ("SNS・話題", "宇和島 ブログ 個人 when:4d"),
-    ("SNS・話題", "site:note.com (宇和島 OR 三間 OR 津島 OR 吉田) when:4d"),
+    ("SNS・話題", "site:note.com (宇和島 OR 宇和島市 OR 吉田町 OR 三間町 OR 津島町) when:4d"),
     ("SNS・話題", "site:ameblo.jp (宇和島 OR 南予) when:4d"),
     ("Instagram", "(宇和島 OR 宇和島城 OR 南楽園) site:instagram.com when:4d"),
     ("SNS・話題", "(site:threads.com OR site:threads.net) 宇和島 when:4d"),
@@ -490,18 +490,21 @@ def is_event_noise(row: dict) -> bool:
 
 
 def calc_sns_popularity_bonus(item: dict, category: str) -> int:
-    """SNS枠向けの拡散・閲覧数推定ボーナス"""
+    """SNS枠向けの拡散・閲覧数推定ボーナス（note等の過大評価を抑制）"""
     if category not in ("Instagram", "SNS・話題"):
         return 0
     text = f"{item.get('title', '')} {item.get('description', '')}"
+    source = item.get("source", "")
     bonus = 0
     if any(re.search(pat, text, re.IGNORECASE) for pat in SNS_VIRAL_PATTERNS):
-        bonus += 20
+        bonus += 12
     elif any(w in text for w in ("話題", "人気", "注目", "ランキング")):
-        bonus += 8
-    if re.search(r"(愛媛新聞|NHK|朝日|読売|毎日|J-CAST|ねとらぼ|オリコン)", item.get("source", "")):
+        bonus += 3
+    if re.search(r"(愛媛新聞|NHK|朝日|読売|毎日|J-CAST|ねとらぼ|オリコン)", source):
         bonus += 10
-    return min(bonus, 30)
+    if "note" in source.lower():
+        bonus -= 5
+    return max(-10, min(bonus, 25))
 
 
 def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> int:
@@ -519,6 +522,21 @@ def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> in
         score += 15
     score += calc_sns_popularity_bonus(item, category)
     return score
+
+
+def cap_per_source(items: list[dict], limit: int = 20, per_source_max: int = 3) -> list[dict]:
+    """同一ソースの連投を抑えて上位枠を分散させる"""
+    picked: list[dict] = []
+    counts: dict[str, int] = {}
+    for it in items:
+        src = it.get("source", "Web")
+        if counts.get(src, 0) >= per_source_max:
+            continue
+        counts[src] = counts.get(src, 0) + 1
+        picked.append(it)
+        if len(picked) >= limit:
+            break
+    return picked
 
 
 def resolve_year(month: int, base_dt: datetime) -> int:
@@ -839,6 +857,7 @@ def main() -> None:
     selected_news = news_items[: (20 - len(selected_insta) - len(selected_sns))]
     top_20 = selected_news + selected_insta + selected_sns
     top_20.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
+    top_20 = cap_per_source(top_20, limit=20, per_source_max=3)
 
     events_by_day = collect_events(now_jst)
 
