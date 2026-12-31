@@ -167,6 +167,7 @@ def collect_events(today_jst: datetime) -> list[dict]:
     seen = set()
 
     for q in EVENT_QUERIES:
+        print(f"[INFO] event rss ({q}): {len(rows)} rows")
         try:
             rows = fetch_rss(q)
         except Exception as exc:
