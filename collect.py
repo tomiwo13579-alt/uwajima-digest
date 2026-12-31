@@ -42,20 +42,19 @@ NEWS_QUERIES = [
     ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:4d"),
 ]
 
-# 取りこぼしを減らすため短めに分割（検索ワードは「宇和島」軸を維持）
+# 検索期間（当日〜4日後）のイベントを拾いやすくするため短めに分割
 EVENT_QUERIES = [
-    "宇和島 イベント when:21d",
-    "宇和島 まつり when:30d",
-    "宇和島 マルシェ OR 展示 OR 体験 when:30d",
-    "宇和島 イルミネーション OR 花火 OR ライブ when:30d",
-    "宇和島 講座 OR セミナー OR 説明会 when:21d",
-    "宇和島 商工会議所 開催 when:30d",
-    "宇和島 NPO OR 市民活動 開催 when:30d",
+    f"宇和島 イベント when:{EVENT_DAYS_AHEAD + 7}d",
+    f"宇和島 まつり when:{EVENT_DAYS_AHEAD + 14}d",
+    f"宇和島 マルシェ OR 展示 OR 体験 when:{EVENT_DAYS_AHEAD + 14}d",
+    f"宇和島 イルミネーション OR 花火 OR ライブ when:{EVENT_DAYS_AHEAD + 14}d",
+    f"宇和島 講座 OR セミナー OR 説明会 when:{EVENT_DAYS_AHEAD + 10}d",
+    f"宇和島 商工会議所 開催 when:{EVENT_DAYS_AHEAD + 14}d",
+    f"宇和島 NPO OR 市民活動 開催 when:{EVENT_DAYS_AHEAD + 14}d",
 ]
 
-# 公式ページの個別取得対象（宇和島市役所イベントカレンダー＋観光・商工・文化施設）
+# 公式ページの個別取得対象（/event/ は除外）
 EVENT_SOURCES = [
-    ("宇和島市役所", "https://www.city.uwajima.ehime.jp/event/"),
     ("宇和島市役所", "https://www.city.uwajima.ehime.jp/calendar/"),
     ("うわじま観光ガイド", "https://www.uwajima.org/event/"),
     ("うわじま観光ガイド", "https://www.uwajima.org/news/topics/"),
@@ -169,7 +168,7 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
             }
         )
 
-    # 2. カレンダー表やリスト（<tr> / <li> / <dt>+<dd>）で日付が別要素にあるケースを補完
+    # 2. カレンダー表やリスト（<tr> / <li>）で日付が別要素にあるケースを補完
     for block in re.findall(r"<(?:tr|li)\b[^>]*>.*?</(?:tr|li)>", html_text, re.DOTALL | re.IGNORECASE):
         text = normalize_text(block)
         if len(text) < 6 or len(text) > 200:
@@ -270,6 +269,7 @@ def extract_events_from_entry(
     base_dt: datetime,
     seen: set,
 ) -> bool:
+    """検索期間（target_dates）に一致する日付があるイベントのみ格納する"""
     title = row["title"]
     combined = f"{title} {row.get('description', '')}".strip()
     matched_keys: set[str] = set()
@@ -337,7 +337,7 @@ def collect_events(today_jst: datetime) -> list[dict]:
                 continue
             extract_events_from_entry(row, target_dates, today_jst, seen)
 
-    # 公式ページHTML経由（宇和島市役所カレンダー含む）
+    # 公式ページHTML経由（検索期間に一致したものだけ反映）
     for source_name, page_url in EVENT_SOURCES:
         try:
             rows = fetch_html_events(source_name, page_url)
