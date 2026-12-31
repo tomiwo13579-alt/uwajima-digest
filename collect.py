@@ -43,7 +43,7 @@ NEWS_QUERIES = [
 ]
 
 # 検索期間（当日〜4日後）のイベントを拾いやすくするため短めに分割
-EVENT_QUERIES = [
+BASE_EVENT_QUERIES = [
     f"宇和島 イベント when:{EVENT_DAYS_AHEAD + 7}d",
     f"宇和島 まつり when:{EVENT_DAYS_AHEAD + 14}d",
     f"宇和島 マルシェ OR 展示 OR 体験 when:{EVENT_DAYS_AHEAD + 14}d",
@@ -51,6 +51,18 @@ EVENT_QUERIES = [
     f"宇和島 講座 OR セミナー OR 説明会 when:{EVENT_DAYS_AHEAD + 10}d",
     f"宇和島 商工会議所 開催 when:{EVENT_DAYS_AHEAD + 14}d",
     f"宇和島 NPO OR 市民活動 開催 when:{EVENT_DAYS_AHEAD + 14}d",
+]
+
+# 開催期間が判明しているイベント（実際の開催期間に合わせて更新）
+SEASONAL_EVENTS = [
+    {
+        "title": "三間イルミネーション",
+        "query": "三間 イルミネーション 宇和島",
+        "start": "2026-12-01",
+        "end": "2027-01-05",
+        "url": "https://www.uwajima.org/event/",
+        "source": "うわじま観光ガイド",
+    },
 ]
 
 # 公式ページの個別取得対象（/event/ は除外）
@@ -142,7 +154,6 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
     results: list[dict] = []
     seen_local: set[str] = set()
 
-    # 1. <a> タグ単位でテキストとリンクを抽出
     for m in re.finditer(
         r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
         html_text,
@@ -168,7 +179,6 @@ def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
             }
         )
 
-    # 2. カレンダー表やリスト（<tr> / <li>）で日付が別要素にあるケースを補完
     for block in re.findall(r"<(?:tr|li)\b[^>]*>.*?</(?:tr|li)>", html_text, re.DOTALL | re.IGNORECASE):
         text = normalize_text(block)
         if len(text) < 6 or len(text) > 200:
@@ -274,7 +284,6 @@ def extract_events_from_entry(
     combined = f"{title} {row.get('description', '')}".strip()
     matched_keys: set[str] = set()
 
-    # 1. 期間表記の展開
     for start, end in extract_date_spans(combined, base_dt):
         cur = start
         while cur <= end:
@@ -283,7 +292,6 @@ def extract_events_from_entry(
                 matched_keys.add(key)
             cur += timedelta(days=1)
 
-    # 2. 単日表記（M月D日 / M/D）
     for date_key, info in target_dates.items():
         m, d = info["month"], info["day"]
         pattern = rf"(?<!\d)(?:0?{m}\s*月\s*0?{d}\s*日|0?{m}/0?{d})(?!\d)"
@@ -307,6 +315,36 @@ def extract_events_from_entry(
     return bool(matched_keys)
 
 
+def get_active_seasonal_events(target_dates: dict[str, dict]) -> list[dict]:
+    """開催期間が検索対象期間（当日〜4日後）に1日でも重なるイベントを返す"""
+    active: list[dict] = []
+    target_keys = set(target_dates.keys())
+
+    for ev in SEASONAL_EVENTS:
+        try:
+            start_dt = datetime.strptime(ev["start"], "%Y-%m-%d").replace(tzinfo=JST)
+            end_dt = datetime.strptime(ev["end"], "%Y-%m-%d").replace(tzinfo=JST)
+        except Exception as exc:
+            print(f"[WARN] invalid seasonal event date ({ev.get('title')}): {exc}")
+            continue
+
+        if end_dt < start_dt:
+            continue
+
+        overlapping_keys: list[str] = []
+        cur = start_dt
+        while cur <= end_dt:
+            key = cur.strftime("%Y-%m-%d")
+            if key in target_keys:
+                overlapping_keys.append(key)
+            cur += timedelta(days=1)
+
+        if overlapping_keys:
+            active.append({**ev, "overlapping_keys": overlapping_keys})
+
+    return active
+
+
 def collect_events(today_jst: datetime) -> list[dict]:
     weekdays = ["月", "火", "水", "木", "金", "土", "日"]
     target_dates: dict[str, dict] = {}
@@ -322,9 +360,16 @@ def collect_events(today_jst: datetime) -> list[dict]:
         }
 
     seen = set()
+    active_seasonal = get_active_seasonal_events(target_dates)
 
-    # GoogleニュースRSS経由
-    for q in EVENT_QUERIES:
+    # 1. 期間が重なるイベントの検索クエリも検索対象に含める
+    event_queries = list(BASE_EVENT_QUERIES)
+    for ev in active_seasonal:
+        q = ev.get("query") or ev["title"]
+        event_queries.append(f"{q} when:{EVENT_DAYS_AHEAD + 14}d")
+
+    # 2. GoogleニュースRSS経由
+    for q in event_queries:
         try:
             rows = fetch_rss(q)
             print(f"[INFO] event rss ({q}): {len(rows)} rows")
@@ -337,7 +382,7 @@ def collect_events(today_jst: datetime) -> list[dict]:
                 continue
             extract_events_from_entry(row, target_dates, today_jst, seen)
 
-    # 公式ページHTML経由（検索期間に一致したものだけ反映）
+    # 3. 公式ページHTML経由
     for source_name, page_url in EVENT_SOURCES:
         try:
             rows = fetch_html_events(source_name, page_url)
@@ -348,6 +393,22 @@ def collect_events(today_jst: datetime) -> list[dict]:
 
         for row in rows:
             extract_events_from_entry(row, target_dates, today_jst, seen)
+
+    # 4. 期間が重なるイベントを該当日に反映（RSSに日付が載らないケースも補完）
+    for ev in active_seasonal:
+        norm = re.sub(r"\s+", "", ev["title"])
+        for key in ev["overlapping_keys"]:
+            dedup_key = f"{key}:{norm}"
+            if dedup_key in seen:
+                continue
+            seen.add(dedup_key)
+            target_dates[key]["events"].append(
+                {
+                    "title": ev["title"],
+                    "url": ev["url"],
+                    "source": ev["source"],
+                }
+            )
 
     return [
         {
