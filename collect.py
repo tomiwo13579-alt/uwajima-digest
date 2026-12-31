@@ -48,22 +48,23 @@ LOCAL_RELEVANCE_WORDS = (
     "地震", "津波", "警報", "避難", "停電", "断水", "通行止め", "運休",
 )
 
-# イベント欄に入りやすい無関係ノイズ
+# イベント欄に入りやすい無関係ノイズ（コーヒーマルシェ等は落とさない）
 EVENT_NOISE_KEYWORDS = (
-    "コーヒー",
-    "珈琲",
-    "焙煎",
     "今日の入荷",
     "年末年始休業",
     "営業終了",
     "自己紹介",
     "福袋予約",
+    "王位",
+    "棋戦",
+    "棋譜",
 )
 
 # 個人ブログ・SNSのノイズ除外ワード
 SNS_NOISE_WORDS = (
-    "コーヒー", "珈琲", "焙煎", "福袋", "自己紹介",
+    "福袋", "自己紹介",
     "宇城", "熊本", "松山市", "今治市",
+    "王位", "棋戦", "棋譜",
 )
 
 EVENT_POSITIVE_KEYWORDS = (
@@ -84,17 +85,17 @@ NEWS_QUERIES = [
     # その他SNS・地域発信
     ("SNS・話題", "(site:threads.com OR site:threads.net) 宇和島 when:4d"),
     ("SNS・話題", "宇和島 (Facebook OR X OR Twitter OR 話題) when:4d"),
-    ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:4d"),
+    ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 -王位 -棋戦 when:4d"),
 ]
 
-# 個人ブログ・SNS向けの追加検索クエリ（GoogleニュースRSS経由・町名まで寄せて誤爆を抑制）
+# 個人ブログ・SNS向けの追加検索クエリ（GoogleニュースRSS経由・町名＆除外語で誤爆を抑制）
 SNS_EXTRA_QUERIES = [
     ("SNS・話題", "宇和島 ブログ 個人 when:4d"),
     ("SNS・話題", "site:note.com (宇和島 OR 宇和島市 OR 吉田町 OR 三間町 OR 津島町) when:4d"),
     ("SNS・話題", "site:ameblo.jp (宇和島 OR 南予) when:4d"),
     ("Instagram", "(宇和島 OR 宇和島城 OR 南楽園) site:instagram.com when:4d"),
     ("SNS・話題", "(site:threads.com OR site:threads.net) 宇和島 when:4d"),
-    ("SNS・話題", "site:youtube.com (宇和島 OR 闘牛 OR 三間) when:4d"),
+    ("SNS・話題", "site:youtube.com (宇和島市 OR 宇和島城 OR 闘牛場 OR 三間町) -王位 -棋戦 when:4d"),
 ]
 
 # 一般RSS（Yahoo!ニュース1本＋必要に応じて地域ブログ等のRSSを追加）
