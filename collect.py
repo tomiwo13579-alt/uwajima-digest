@@ -48,7 +48,7 @@ LOCAL_RELEVANCE_WORDS = (
     "地震", "津波", "警報", "避難", "停電", "断水", "通行止め", "運休",
 )
 
-# イベント欄に入りやすい無関係ノイズ（コーヒーマルシェ等は落とさない）
+# イベント欄に入りやすい無関係ノイズ（コーヒーマルシェ等は落とさず特集・連載系を除外）
 EVENT_NOISE_KEYWORDS = (
     "今日の入荷",
     "年末年始休業",
@@ -58,6 +58,13 @@ EVENT_NOISE_KEYWORDS = (
     "王位",
     "棋戦",
     "棋譜",
+    "コーヒーで旅する",
+    "特集",
+    "連載",
+    "インタビュー",
+    "ルポ",
+    "まとめ",
+    "ランキング",
 )
 
 # 個人ブログ・SNSのノイズ除外ワード
@@ -487,6 +494,8 @@ def is_event_noise(row: dict) -> bool:
         return True
     has_area = any(w in title for w in AREA_FACILITY_WORDS)
     has_event_word = any(w in title for w in EVENT_POSITIVE_KEYWORDS)
+    if "ウォーカープラス" in row.get("source", "") and not has_event_word:
+        return True
     return not (has_area or has_event_word)
 
 
@@ -809,85 +818,3 @@ def ingest_rss_rows(
 def main() -> None:
     now_utc = datetime.now(timezone.utc)
     now_jst = now_utc.astimezone(JST)
-    cutoff = now_utc - timedelta(days=DAYS_LIMIT)
-
-    seen_titles = set()
-    news_items = []
-    insta_items = []
-    sns_items = []
-
-    for category, query in NEWS_QUERIES + SNS_EXTRA_QUERIES:
-        try:
-            rows = fetch_rss(query)
-        except Exception as exc:
-            print(f"[WARN] query failed ({query}): {exc}")
-            continue
-
-        ingest_rss_rows(
-            rows=rows,
-            category=category,
-            cutoff=cutoff,
-            now_utc=now_utc,
-            seen_titles=seen_titles,
-            news_items=news_items,
-            insta_items=insta_items,
-            sns_items=sns_items,
-            require_local_relevance=False,
-            filter_sns_noise=(category in ("Instagram", "SNS・話題")),
-        )
-
-    for category, source_name, feed_url in SIMPLE_RSS_FEEDS:
-        try:
-            rows = fetch_simple_rss(feed_url, source_name)
-        except Exception as exc:
-            print(f"[WARN] simple rss failed ({feed_url}): {exc}")
-            continue
-
-        ingest_rss_rows(
-            rows=rows,
-            category=category,
-            cutoff=cutoff,
-            now_utc=now_utc,
-            seen_titles=seen_titles,
-            news_items=news_items,
-            insta_items=insta_items,
-            sns_items=sns_items,
-            require_local_relevance=True,
-            filter_sns_noise=(category in ("Instagram", "SNS・話題")),
-        )
-
-    news_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
-    insta_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
-    sns_items.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
-
-    selected_insta = insta_items[:4]
-    selected_sns = sns_items[:4]
-    selected_news = news_items[: (20 - len(selected_insta) - len(selected_sns))]
-    top_20 = selected_news + selected_insta + selected_sns
-    top_20.sort(key=lambda x: (x["score"], x["pub_date"]), reverse=True)
-    top_20 = cap_per_source(top_20, limit=20, per_source_max=3)
-
-    events_by_day = collect_events(now_jst)
-
-    payload = {
-        "updated_at": now_utc.isoformat(),
-        "range_days": DAYS_LIMIT,
-        "count": len(top_20),
-        "items": top_20,
-        "events_by_day": events_by_day,
-    }
-
-    os.makedirs("docs", exist_ok=True)
-    with open("docs/feed.json", "w", encoding="utf-8") as f:
-        json.dump(payload, f, ensure_ascii=False, indent=2)
-
-    total_events = sum(len(d["events"]) for d in events_by_day)
-    print(
-        f"Saved {len(top_20)} items "
-        f"(news={len(selected_news)}, insta={len(selected_insta)}, sns={len(selected_sns)}) "
-        f"and {len(events_by_day)} event days ({total_events} events) to docs/feed.json"
-    )
-
-
-if __name__ == "__main__":
-    main()
