@@ -771,8 +771,15 @@ def ingest_rss_rows(
         if require_local_relevance and not any(w in check_text for w in LOCAL_RELEVANCE_WORDS):
             continue
 
-        if filter_sns_noise and any(w in check_text for w in SNS_NOISE_WORDS):
-            continue
+        if filter_sns_noise:
+            if any(w in check_text for w in SNS_NOISE_WORDS):
+                continue
+            if re.search(r"\b19\d{2}年", check_text):
+                continue
+            if category in ("Instagram", "SNS・話題") and not any(
+                w in check_text for w in AREA_FACILITY_WORDS + ("愛媛", "南予")
+            ):
+                continue
 
         pub_dt = parse_pub_date(row.get("pub_date", ""))
         if pub_dt is None or pub_dt < cutoff:
