@@ -11,15 +11,19 @@
   <style>
     :root { --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ev: #22c55e; }
     * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
     body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", sans-serif; background: var(--bg); color: var(--text); }
     header { position: sticky; top: 0; z-index: 10; background: rgba(15,23,42,.95); backdrop-filter: blur(8px); padding: 12px 16px; border-bottom: 1px solid #334155; }
+    .title-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     h1 { margin: 0; font-size: 16px; }
-    .meta { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .jump-btn { font-size: 12px; font-weight: 700; padding: 6px 10px; border-radius: 999px; background: var(--ev); color: #052e16; text-decoration: none; white-space: nowrap; }
+    .meta { font-size: 12px; color: var(--muted); margin-top: 4px; word-break: break-all; }
     .tabs { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; }
     .tab { border: 1px solid #475569; background: transparent; color: var(--text); padding: 6px 10px; border-radius: 999px; font-size: 12px; white-space: nowrap; }
     .tab.active { background: var(--accent); color: #0f172a; border-color: var(--accent); font-weight: 700; }
     .sns-bar { display: flex; gap: 6px; margin-top: 8px; overflow-x: auto; }
     .sns-bar a { font-size: 11px; padding: 5px 9px; border-radius: 8px; background: #334155; color: #f8fafc; text-decoration: none; white-space: nowrap; }
+    .sns-bar a.ev-link { background: #14532d; color: #dcfce7; border: 1px solid #22c55e66; }
     main { padding: 10px 12px 16px; display: flex; flex-direction: column; gap: 8px; }
     a.row { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; background: var(--card); padding: 12px; border-radius: 10px; border: 1px solid #334155; }
     a.row.read { opacity: 0.5; }
@@ -27,8 +31,8 @@
     .body { flex: 1; min-width: 0; }
     .title { font-size: 14px; line-height: 1.4; font-weight: 600; }
     .sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
-    section.events-wrap { padding: 8px 12px 40px; border-top: 1px solid #334155; margin-top: 6px; }
-    section.events-wrap h2 { font-size: 15px; margin: 8px 0 10px; color: var(--ev); }
+    section.events-wrap { padding: 12px 12px 48px; border-top: 1px solid #334155; margin-top: 6px; scroll-margin-top: 135px; }
+    section.events-wrap h2 { font-size: 15px; margin: 0 0 10px; color: var(--ev); }
     .day-card { background: var(--card); border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
     .day-title { font-size: 13px; font-weight: 700; color: var(--accent); margin-bottom: 6px; }
     .ev-item { display: block; text-decoration: none; color: inherit; padding: 6px 0; border-top: 1px solid #293548; font-size: 13px; line-height: 1.4; }
@@ -39,10 +43,18 @@
 </head>
 <body>
   <header>
-    <h1>宇和島 注目20件（市役所除外）</h1>
+    <div class="title-row">
+      <h1>宇和島 注目20件（市役所除外）</h1>
+      <a class="jump-btn" href="#events-section">イベントへ</a>
+    </div>
     <div class="meta" id="meta">読み込み中...</div>
     <div class="tabs" id="tabs"></div>
     <div class="sns-bar">
+      <a class="ev-link" href="#events-section">イベント一覧</a>
+      <a class="ev-link" href="https://www.city.uwajima.ehime.jp/calendar/" target="_blank" rel="noopener noreferrer">市カレンダー</a>
+      <a class="ev-link" href="https://www.uwajima-cci.or.jp/" target="_blank" rel="noopener noreferrer">商工会議所</a>
+      <a class="ev-link" href="https://uwajima-npo-center.jp/" target="_blank" rel="noopener noreferrer">NPOセンター</a>
+      <a class="ev-link" href="https://hubplace.jp/" target="_blank" rel="noopener noreferrer">HubPLACE</a>
       <a href="https://www.instagram.com/explore/tags/%E5%AE%87%E5%92%8C%E5%B3%B6/" target="_blank" rel="noopener noreferrer">Instagram(#宇和島)</a>
       <a href="https://www.threads.com/search?q=%E5%AE%87%E5%92%8C%E5%B3%B6" target="_blank" rel="noopener noreferrer">Threads</a>
       <a href="https://www.google.com/search?q=site:threads.com+OR+site:threads.net+%E5%AE%87%E5%92%8C%E5%B3%B6&tbs=qdr:w" target="_blank" rel="noopener noreferrer">Threads(1週間)</a>
@@ -52,18 +64,37 @@
     </div>
   </header>
   <main id="list"></main>
-  <section class="events-wrap">
-    <h2>宇和島市内イベント（今日〜4日後・市役所含む）</h2>
+  <section class="events-wrap" id="events-section">
+    <h2>宇和島市内イベント（今日〜4日後・市役所/商工会議所/NPO含む）</h2>
     <div id="events"></div>
   </section>
   <script>
     const READ_KEY = "uwajima_read_v1";
-    const readSet = new Set(JSON.parse(localStorage.getItem(READ_KEY) || "[]"));
+    let readSet = new Set();
+    try {
+      readSet = new Set(JSON.parse(localStorage.getItem(READ_KEY) || "[]"));
+    } catch (_) {}
+
     let allItems = [];
     let currentCat = "すべて";
 
+    function buildFallbackDays() {
+      const weekdays = ["日", "月", "火", "水", "木", "金", "土"];
+      const out = [];
+      for (let i = 0; i < 5; i++) {
+        const d = new Date(Date.now() + i * 86400000);
+        const label = `${d.getMonth() + 1}月${d.getDate()}日(${weekdays[d.getDay()]})` + (i === 0 ? "・今日" : "");
+        out.push({ label, events: [] });
+      }
+      return out;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
     function renderTabs(items) {
-      const cats = ["すべて", ...new Set(items.map(i => i.category))];
+      const cats = ["すべて", ...new Set(items.map(i => i.category).filter(Boolean))];
       const el = document.getElementById("tabs");
       el.innerHTML = "";
       cats.forEach(cat => {
@@ -88,11 +119,11 @@
         a.rel = "noopener noreferrer";
         a.onclick = () => {
           readSet.add(item.url);
-          localStorage.setItem(READ_KEY, JSON.stringify([...readSet]));
+          try { localStorage.setItem(READ_KEY, JSON.stringify([...readSet])); } catch (_) {}
           a.classList.add("read");
         };
         a.innerHTML = `
-          <div class="score">${item.score}</div>
+          <div class="score">${escapeHtml(item.score)}</div>
           <div class="body">
             <div class="title">${escapeHtml(item.title)}</div>
             <div class="sub">${escapeHtml(item.category)} ・ ${escapeHtml(item.source)}</div>
@@ -105,16 +136,13 @@
     function renderEvents(days) {
       const wrap = document.getElementById("events");
       wrap.innerHTML = "";
-      if (!days || !days.length) {
-        wrap.innerHTML = '<div class="ev-empty">イベントデータがありません（Actionsを再実行してください）</div>';
-        return;
-      }
-      days.forEach(day => {
+      const list = (Array.isArray(days) && days.length) ? days : buildFallbackDays();
+      list.forEach(day => {
         const card = document.createElement("div");
         card.className = "day-card";
         let html = `<div class="day-title">${escapeHtml(day.label)}</div>`;
-        if (!day.events || !day.events.length) {
-          html += `<div class="ev-empty">該当する自動取得イベントはありません</div>`;
+        if (!Array.isArray(day.events) || !day.events.length) {
+          html += `<div class="ev-empty">自動取得できた予定なし（上のボタンから市カレンダー・商工会議所・NPOを確認）</div>`;
         } else {
           day.events.forEach(ev => {
             html += `
@@ -130,21 +158,25 @@
       });
     }
 
-    function escapeHtml(s) {
-      return String(s).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
-    }
+    const feedUrl = new URL("./feed.json", window.location.href);
+    feedUrl.searchParams.set("t", String(Date.now()));
 
-    fetch(`./feed.json?t=${Date.now()}`)
-      .then(r => r.json())
+    fetch(feedUrl.toString(), { cache: "no-store" })
+      .then(async r => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
       .then(data => {
-        allItems = data.items || [];
-        document.getElementById("meta").textContent = `更新: ${new Date(data.updated_at).toLocaleString("ja-JP")} / ${allItems.length}件`;
+        allItems = Array.isArray(data.items) ? data.items : [];
+        const updatedText = data.updated_at ? new Date(data.updated_at).toLocaleString("ja-JP") : "不明";
+        document.getElementById("meta").textContent = `更新: ${updatedText} / ${allItems.length}件`;
         renderTabs(allItems);
         renderList();
         renderEvents(data.events_by_day || []);
       })
-      .catch(() => {
-        document.getElementById("meta").textContent = "feed.json の読み込みに失敗（Actionsを1回実行してください）";
+      .catch(err => {
+        document.getElementById("meta").textContent = `読み込みエラー: ${err.message}（${feedUrl.pathname}）`;
+        renderEvents([]);
       });
   </script>
 </body>
