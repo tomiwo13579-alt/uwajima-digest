@@ -1,3 +1,4 @@
+import html
 import json
 import os
 import re
@@ -41,16 +42,30 @@ NEWS_QUERIES = [
     ("SNS・話題", "(site:note.com OR site:ameblo.jp OR site:youtube.com) 宇和島 when:4d"),
 ]
 
+# 取りこぼしを減らすため短めに分割（検索ワードは「宇和島」軸を維持）
 EVENT_QUERIES = [
-    "宇和島 イベント 開催",
-    "宇和島 まつり OR 展示 OR 体験 OR イルミネーション",
-    "宇和島 (市役所 OR 商工会議所 OR NPO OR 市民活動) (イベント OR セミナー OR 講座 OR 開催)",
+    "宇和島 イベント when:21d",
+    "宇和島 まつり when:30d",
+    "宇和島 マルシェ OR 展示 OR 体験 when:30d",
+    "宇和島 イルミネーション OR 花火 OR ライブ when:30d",
+    "宇和島 講座 OR セミナー OR 説明会 when:21d",
+    "宇和島 商工会議所 開催 when:30d",
+    "宇和島 NPO OR 市民活動 開催 when:30d",
 ]
 
 HIGH_IMPACT_WORDS = (
     "事故", "事件", "逮捕", "火災", "地震", "津波", "警報", "避難",
     "運休", "通行止め", "倒産", "閉鎖", "撤退", "補助", "判決", "感染",
 )
+
+ZEN_TO_HAN = str.maketrans("０１２３４５６７８９／－～〜", "0123456789/--~~")
+
+
+def normalize_text(text: str) -> str:
+    text = html.unescape(text or "")
+    text = re.sub(r"<[^>]+>", " ", text)
+    text = text.translate(ZEN_TO_HAN)
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def parse_pub_date(pub_date_str: str) -> datetime | None:
@@ -78,7 +93,8 @@ def fetch_rss(query: str) -> list[dict]:
     root = ET.fromstring(xml_data)
     items = []
     for item in root.findall("./channel/item"):
-        title = (item.findtext("title") or "").strip()
+        title = normalize_text(item.findtext("title") or "")
+        desc = normalize_text(item.findtext("description") or "")
         link = (item.findtext("link") or "").strip()
         pub_date = (item.findtext("pubDate") or "").strip()
         source_el = item.find("source")
@@ -87,6 +103,7 @@ def fetch_rss(query: str) -> list[dict]:
         items.append(
             {
                 "title": title,
+                "description": desc,
                 "link": link,
                 "pub_date": pub_date,
                 "source": source_name or "Web",
@@ -121,33 +138,94 @@ def calc_score(item: dict, category: str, pub_dt: datetime, now: datetime) -> in
     return score
 
 
-def extract_events_from_title(
-    title: str,
+def resolve_year(month: int, base_dt: datetime) -> int:
+    """年末年始またぎを考慮して対象年を推定"""
+    year = base_dt.year
+    if base_dt.month == 12 and month == 1:
+        year += 1
+    elif base_dt.month == 1 and month == 12:
+        year -= 1
+    return year
+
+
+def extract_date_spans(text: str, base_dt: datetime) -> list[tuple[datetime, datetime]]:
+    """M月D日〜M月D日 / M月D日〜D日 / M/D-M/D の期間を抽出"""
+    spans: list[tuple[datetime, datetime]] = []
+
+    # 例: 12月31日〜1月3日 / 1月2日〜1月5日
+    for m in re.finditer(
+        r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[~〜-]\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日(?!\d)",
+        text,
+    ):
+        m1, d1, m2, d2 = map(int, m.groups())
+        try:
+            start = datetime(resolve_year(m1, base_dt), m1, d1, tzinfo=JST)
+            end = datetime(resolve_year(m2, base_dt), m2, d2, tzinfo=JST)
+            if end < start:
+                end = end.replace(year=end.year + 1)
+            spans.append((start, end))
+        except ValueError:
+            continue
+
+    # 例: 12月28日〜31日
+    for m in re.finditer(
+        r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[~〜-]\s*(\d{1,2})\s*日(?!\d)",
+        text,
+    ):
+        m1, d1, d2 = map(int, m.groups())
+        try:
+            start = datetime(resolve_year(m1, base_dt), m1, d1, tzinfo=JST)
+            end = datetime(start.year, m1, d2, tzinfo=JST)
+            if end < start:
+                end = end.replace(month=end.month + 1)
+            spans.append((start, end))
+        except ValueError:
+            continue
+
+    return spans
+
+
+def extract_events_from_entry(
+    row: dict,
     target_dates: dict[str, dict],
-    source_name: str,
-    source_url: str,
+    base_dt: datetime,
     seen: set,
 ) -> bool:
-    """タイトル内に明示された日付（M月D日 / M/D）があれば該当日に振り分ける"""
-    matched = False
+    title = row["title"]
+    combined = f"{title} {row.get('description', '')}".strip()
+    matched_keys: set[str] = set()
+
+    # 1. 期間表記の展開
+    for start, end in extract_date_spans(combined, base_dt):
+        cur = start
+        while cur <= end:
+            key = cur.strftime("%Y-%m-%d")
+            if key in target_dates:
+                matched_keys.add(key)
+            cur += timedelta(days=1)
+
+    # 2. 単日表記（M月D日 / M/D）
     for date_key, info in target_dates.items():
         m, d = info["month"], info["day"]
         pattern = rf"(?<!\d)(?:0?{m}\s*月\s*0?{d}\s*日|0?{m}/0?{d})(?!\d)"
-        if re.search(pattern, title):
-            matched = True
-            norm = re.sub(r"\s+", "", title)
-            dedup_key = f"{date_key}:{norm}"
-            if dedup_key in seen:
-                continue
-            seen.add(dedup_key)
-            info["events"].append(
-                {
-                    "title": title,
-                    "url": source_url,
-                    "source": source_name,
-                }
-            )
-    return matched
+        if re.search(pattern, combined):
+            matched_keys.add(date_key)
+
+    for date_key in sorted(matched_keys):
+        norm = re.sub(r"\s+", "", title)
+        dedup_key = f"{date_key}:{norm}"
+        if dedup_key in seen:
+            continue
+        seen.add(dedup_key)
+        target_dates[date_key]["events"].append(
+            {
+                "title": title,
+                "url": row["link"],
+                "source": row["source"],
+            }
+        )
+
+    return bool(matched_keys)
 
 
 def collect_events(today_jst: datetime) -> list[dict]:
@@ -175,16 +253,15 @@ def collect_events(today_jst: datetime) -> list[dict]:
             continue
 
         for row in rows:
-            title = row["title"]
-            if not title:
+            if not row["title"]:
                 continue
-            extract_events_from_title(title, target_dates, row["source"], row["link"], seen)
+            extract_events_from_entry(row, target_dates, today_jst, seen)
 
     return [
         {
             "date": target_dates[key]["date"],
             "label": target_dates[key]["label"],
-            "events": target_dates[key]["events"][:8],
+            "events": target_dates[key]["events"][:15],
         }
         for key in sorted(target_dates.keys())
     ]
@@ -259,10 +336,11 @@ def main() -> None:
     with open("docs/feed.json", "w", encoding="utf-8") as f:
         json.dump(payload, f, ensure_ascii=False, indent=2)
 
+    total_events = sum(len(d["events"]) for d in events_by_day)
     print(
         f"Saved {len(top_20)} items "
         f"(news={len(selected_news)}, insta={len(selected_insta)}, sns={len(selected_sns)}) "
-        f"and {len(events_by_day)} event days to docs/feed.json"
+        f"and {len(events_by_day)} event days ({total_events} events) to docs/feed.json"
     )
 
 
