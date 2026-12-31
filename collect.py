@@ -284,6 +284,7 @@ def extract_events_from_entry(
     combined = f"{title} {row.get('description', '')}".strip()
     matched_keys: set[str] = set()
 
+    # 1. 期間表記の展開
     for start, end in extract_date_spans(combined, base_dt):
         cur = start
         while cur <= end:
@@ -292,8 +293,16 @@ def extract_events_from_entry(
                 matched_keys.add(key)
             cur += timedelta(days=1)
 
+    # 2. 単日表記（M月D日 / M/D）※過去年が明示されている記事を除外
     for date_key, info in target_dates.items():
+        y = int(date_key[:4])
         m, d = info["month"], info["day"]
+
+        explicit_year_pattern = rf"(20\d{{2}})\s*年\s*0?{m}\s*月\s*0?{d}\s*日"
+        year_matches = re.findall(explicit_year_pattern, combined)
+        if year_matches and all(int(ym) != y for ym in year_matches):
+            continue
+
         pattern = rf"(?<!\d)(?:0?{m}\s*月\s*0?{d}\s*日|0?{m}/0?{d})(?!\d)"
         if re.search(pattern, combined):
             matched_keys.add(date_key)
