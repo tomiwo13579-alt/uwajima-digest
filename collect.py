@@ -62,15 +62,6 @@ EVENT_POSITIVE_KEYWORDS = (
     "開催", "催し", "つどい", "見学会", "ウォーク", "教室",
 )
 
-NOTICE_ONLY_PATTERNS = (
-    r"休館日",
-    r"年末年始休館",
-    r"開館時間",
-    r"受付は\d+時",
-    r"\d+時\s*[~〜-]\s*\d+時",
-    r"令和\d+年",
-)
-
 NEWS_QUERIES = [
     ("報道", "宇和島 ニュース when:4d"),
     ("報道", "宇和島 事件 事故 裁判 when:4d"),
@@ -147,10 +138,24 @@ def normalize_text(text: str) -> str:
 
 
 def is_notice_only(text: str) -> bool:
-    """イベント名ではなく開館時間・休館日などの案内文を除外する"""
-    if any(w in text for w in EVENT_POSITIVE_KEYWORDS):
-        return False
-    return any(re.search(pat, text) for pat in NOTICE_ONLY_PATTERNS)
+    """開館時間・休館日・会期案内などのノイズを除外する"""
+    compact = re.sub(r"\s+", "", text)
+    notice_words = (
+        "会期",
+        "休館日",
+        "年末年始休館",
+        "開館時間",
+        "受付は",
+        "時~",
+        "時〜",
+        "令和",
+        "やむを得ない事情",
+    )
+    if any(w in compact for w in notice_words) and not any(
+        k in compact for k in ("二十歳のつどい", "闘牛", "イルミネーション", "まつり", "祭")
+    ):
+        return True
+    return False
 
 
 def clean_event_title(title: str, source_name: str = "") -> str:
@@ -453,3 +458,25 @@ def resolve_year(month: int, base_dt: datetime) -> int:
     elif base_dt.month == 1 and month == 12:
         year -= 1
     return year
+
+
+def extract_date_spans(text: str, base_dt: datetime) -> list[tuple[datetime, datetime]]:
+    """M月D日〜M月D日 / M月D日〜D日 / M/D-M/D の期間を抽出"""
+    spans: list[tuple[datetime, datetime]] = []
+
+    for m in re.finditer(
+        r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[~〜-]\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日(?!\d)",
+        text,
+    ):
+        m1, d1, m2, d2 = map(int, m.groups())
+        try:
+            start = datetime(resolve_year(m1, base_dt), m1, d1, tzinfo=JST)
+            end = datetime(resolve_year(m2, base_dt), m2, d2, tzinfo=JST)
+            if end < start:
+                end = end.replace(year=end.year + 1)
+            spans.append((start, end))
+        except ValueError:
+            continue
+
+    for m in re.finditer(
+        r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[~〜-]\s*(\
