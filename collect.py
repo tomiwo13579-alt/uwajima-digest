@@ -53,6 +53,16 @@ EVENT_QUERIES = [
     "宇和島 NPO OR 市民活動 開催 when:30d",
 ]
 
+# 公式ページの個別取得対象（宇和島市役所イベントカレンダー＋観光・商工・文化施設）
+EVENT_SOURCES = [
+    ("宇和島市役所", "https://www.city.uwajima.ehime.jp/event/"),
+    ("宇和島市役所", "https://www.city.uwajima.ehime.jp/calendar/"),
+    ("うわじま観光ガイド", "https://www.uwajima.org/event/"),
+    ("うわじま観光ガイド", "https://www.uwajima.org/news/topics/"),
+    ("宇和島商工会議所", "https://www.uwajima-cci.or.jp/eventinfo/"),
+    ("南予文化会館", "https://nanbun.uwajimahall.com/events/"),
+]
+
 HIGH_IMPACT_WORDS = (
     "事故", "事件", "逮捕", "火災", "地震", "津波", "警報", "避難",
     "運休", "通行止め", "倒産", "閉鎖", "撤退", "補助", "判決", "感染",
@@ -113,6 +123,77 @@ def fetch_rss(query: str) -> list[dict]:
     return items
 
 
+def fetch_html_events(source_name: str, page_url: str) -> list[dict]:
+    """公式HTMLのリンク・行単位テキストから日付付きイベント候補を抽出する"""
+    req = urllib.request.Request(
+        page_url,
+        headers={"User-Agent": "Mozilla/5.0 (compatible; UwajimaDigestBot/1.0)"},
+    )
+    with urllib.request.urlopen(req, timeout=10) as res:
+        raw = res.read()
+
+    content_type = res.headers.get("Content-Type", "")
+    charset_match = re.search(r"charset=([^\s;]+)", content_type, re.IGNORECASE)
+    encoding = charset_match.group(1) if charset_match else "utf-8"
+    try:
+        html_text = raw.decode(encoding, errors="replace")
+    except LookupError:
+        html_text = raw.decode("utf-8", errors="replace")
+
+    results: list[dict] = []
+    seen_local: set[str] = set()
+
+    # 1. <a> タグ単位でテキストとリンクを抽出
+    for m in re.finditer(
+        r'<a\b[^>]*href=["\']([^"\']+)["\'][^>]*>(.*?)</a>',
+        html_text,
+        re.DOTALL | re.IGNORECASE,
+    ):
+        href, inner = m.group(1).strip(), m.group(2)
+        title = normalize_text(inner)
+        if len(title) < 4 or len(title) > 140:
+            continue
+        if not re.search(r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})", title):
+            continue
+        full_url = urllib.parse.urljoin(page_url, href)
+        key = f"{title}|{full_url}"
+        if key in seen_local:
+            continue
+        seen_local.add(key)
+        results.append(
+            {
+                "title": title,
+                "description": "",
+                "link": full_url,
+                "source": source_name,
+            }
+        )
+
+    # 2. カレンダー表やリスト（<tr> / <li> / <dt>+<dd>）で日付が別要素にあるケースを補完
+    for block in re.findall(r"<(?:tr|li)\b[^>]*>.*?</(?:tr|li)>", html_text, re.DOTALL | re.IGNORECASE):
+        text = normalize_text(block)
+        if len(text) < 6 or len(text) > 200:
+            continue
+        if not re.search(r"(?:\d{1,2}\s*月\s*\d{1,2}\s*日|\d{1,2}/\d{1,2})", text):
+            continue
+        link_m = re.search(r'href=["\']([^"\']+)["\']', block, re.IGNORECASE)
+        full_url = urllib.parse.urljoin(page_url, link_m.group(1).strip()) if link_m else page_url
+        key = f"row|{text}|{full_url}"
+        if key in seen_local:
+            continue
+        seen_local.add(key)
+        results.append(
+            {
+                "title": text,
+                "description": "",
+                "link": full_url,
+                "source": source_name,
+            }
+        )
+
+    return results[:60]
+
+
 def is_excluded(item: dict) -> bool:
     check_text = f"{item['title']} {item['link']} {item['source_url']}".lower()
     if any(domain in check_text for domain in EXCLUDED_DOMAINS):
@@ -152,7 +233,6 @@ def extract_date_spans(text: str, base_dt: datetime) -> list[tuple[datetime, dat
     """M月D日〜M月D日 / M月D日〜D日 / M/D-M/D の期間を抽出"""
     spans: list[tuple[datetime, datetime]] = []
 
-    # 例: 12月31日〜1月3日 / 1月2日〜1月5日
     for m in re.finditer(
         r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[~〜-]\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日(?!\d)",
         text,
@@ -167,7 +247,6 @@ def extract_date_spans(text: str, base_dt: datetime) -> list[tuple[datetime, dat
         except ValueError:
             continue
 
-    # 例: 12月28日〜31日
     for m in re.finditer(
         r"(?<!\d)(\d{1,2})\s*月\s*(\d{1,2})\s*日\s*[~〜-]\s*(\d{1,2})\s*日(?!\d)",
         text,
@@ -244,6 +323,7 @@ def collect_events(today_jst: datetime) -> list[dict]:
 
     seen = set()
 
+    # GoogleニュースRSS経由
     for q in EVENT_QUERIES:
         try:
             rows = fetch_rss(q)
@@ -255,6 +335,18 @@ def collect_events(today_jst: datetime) -> list[dict]:
         for row in rows:
             if not row["title"]:
                 continue
+            extract_events_from_entry(row, target_dates, today_jst, seen)
+
+    # 公式ページHTML経由（宇和島市役所カレンダー含む）
+    for source_name, page_url in EVENT_SOURCES:
+        try:
+            rows = fetch_html_events(source_name, page_url)
+            print(f"[INFO] event html ({source_name} - {page_url}): {len(rows)} rows")
+        except Exception as exc:
+            print(f"[WARN] event html failed ({page_url}): {exc}")
+            continue
+
+        for row in rows:
             extract_events_from_entry(row, target_dates, today_jst, seen)
 
     return [
